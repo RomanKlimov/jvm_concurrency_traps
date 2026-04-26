@@ -1,64 +1,59 @@
-import { ArrowLeft, ArrowRight, RotateCw } from "lucide-react";
 import type { CardSide } from "../types/scenario";
+import { cn } from "../utils/cn";
 
 interface StoryControlsProps {
-  activeIndex: number;
   onFlip: () => void;
-  onNext: () => void;
-  onPrevious: () => void;
-  quizMode: boolean;
   side: CardSide;
-  totalStories: number;
 }
 
 export function StoryControls({
-  activeIndex,
   onFlip,
-  onNext,
-  onPrevious,
-  quizMode,
   side,
-  totalStories,
 }: StoryControlsProps) {
-  const flipLabel =
-    side === "front"
-      ? quizMode
-        ? "Check your read"
-        : "Reveal analysis"
-      : quizMode
-        ? "Return"
-        : "Back to scenario";
+  const isAnalysis = side === "back";
 
   return (
-    <footer className="flex items-center justify-between gap-3 border-t border-ink-800 bg-ink-850/70 px-4 py-3 sm:px-5">
-      <button
-        className="inline-flex h-10 w-10 items-center justify-center rounded-[8px] border border-ink-800 bg-white text-ink-200 transition hover:border-signal-warning/35 hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-warning"
-        disabled={activeIndex === 0}
-        onClick={onPrevious}
-        type="button"
-        aria-label="Previous story"
+    <footer className="flex items-center justify-center border-t border-stone-200 bg-stone-50/70 px-4 py-3 sm:px-5">
+      <div
+        aria-label="Card side"
+        className="grid w-full max-w-[250px] grid-cols-2 rounded-[8px] border border-stone-200 bg-white/70 p-1 shadow-soft backdrop-blur"
+        role="group"
       >
-        <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-      </button>
-
-      <button
-        className="inline-flex flex-1 items-center justify-center gap-2 rounded-[8px] bg-signal-warning px-4 py-2.5 text-sm font-semibold text-white shadow-soft transition hover:bg-orange-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-warning focus-visible:ring-offset-2 focus-visible:ring-offset-white sm:max-w-[230px]"
-        onClick={onFlip}
-        type="button"
-      >
-        <RotateCw aria-hidden="true" className="h-4 w-4" />
-        {flipLabel}
-      </button>
-
-      <button
-        className="inline-flex h-10 w-10 items-center justify-center rounded-[8px] border border-ink-800 bg-white text-ink-200 transition hover:border-signal-warning/35 hover:bg-orange-50 disabled:cursor-not-allowed disabled:opacity-35 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-warning"
-        disabled={activeIndex === totalStories - 1}
-        onClick={onNext}
-        type="button"
-        aria-label="Next story"
-      >
-        <ArrowRight aria-hidden="true" className="h-4 w-4" />
-      </button>
+        <SideOption
+          active={!isAnalysis}
+          label="Scenario"
+          onClick={isAnalysis ? onFlip : undefined}
+        />
+        <SideOption
+          active={isAnalysis}
+          label="Analysis"
+          onClick={isAnalysis ? undefined : onFlip}
+        />
+      </div>
     </footer>
+  );
+}
+
+interface SideOptionProps {
+  active: boolean;
+  label: string;
+  onClick?: () => void;
+}
+
+function SideOption({ active, label, onClick }: SideOptionProps) {
+  return (
+    <button
+      aria-pressed={active}
+      className={cn(
+        "rounded-[6px] border px-3 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
+        active
+          ? "border-stone-200 bg-stone-100 text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.05)]"
+          : "border-transparent text-stone-500 hover:bg-stone-100/70 hover:text-stone-800",
+      )}
+      onClick={onClick}
+      type="button"
+    >
+      {label}
+    </button>
   );
 }

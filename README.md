@@ -1,7 +1,7 @@
 # Thread Traps
 
-Thread Traps is a single-page React MVP for learning JVM concurrency pitfalls
-through fixed-height, interactive story cards.
+Thread Traps is a single-page React MVP for practicing JVM concurrency
+diagnosis through fixed-height, interactive drill cards.
 
 ## Run Locally
 
@@ -23,15 +23,22 @@ PATH=/Users/romanklimov/.cache/codex-runtimes/codex-primary-runtime/dependencies
 
 - React + TypeScript + Tailwind CSS
 - Framer Motion 3D card flip and story transitions
-- Data-driven scenario model in `src/data/scenarios.ts`
+- Data-driven section and card model in `src/data/scenarios.ts`
+- Five top-level concurrency sections with sidebar navigation
+- Per-section horizontal card rail and subtopic filtering
 - One implemented scenario: Classic Java Monitor Deadlock
-- Copyable syntax-highlighted Java code with dangerous line highlights
+- Placeholder drill cards for testing navigation architecture
+- Copyable syntax-highlighted code with dangerous line highlights
 - Desktop-first responsive layout with mobile fallback
 
 ## Structure
 
-- `src/types/scenario.ts` defines the reusable scenario and story types.
-- `src/data/scenarios.ts` contains local scenario content.
+- `src/types/scenario.ts` defines reusable section, card, and story types.
+- `src/data/scenarios.ts` contains local section and card content.
+- `src/components/AppShell.tsx` owns the responsive page shell.
+- `src/components/SidebarSections.tsx` renders desktop section navigation.
+- `src/components/CardRail.tsx` renders card navigation for the active section.
+- `src/components/ScenarioWorkspace.tsx` composes subtopic filters, rail, and card.
 - `src/components/ScenarioCard.tsx` owns card-side state and keyboard navigation.
 - `src/components/CardFace.tsx` composes story tabs, content, and controls.
 - `src/components/CodePanel.tsx` handles highlighting and one-click copy.

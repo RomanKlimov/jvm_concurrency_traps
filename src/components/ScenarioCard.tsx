@@ -1,14 +1,14 @@
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { useCallback, useEffect, useState } from "react";
-import type { CardSide, Scenario } from "../types/scenario";
+import type { CardSide, ScenarioCardData } from "../types/scenario";
 import { CardFace } from "./CardFace";
 
 interface ScenarioCardProps {
-  quizMode: boolean;
-  scenario: Scenario;
+  scenario: ScenarioCardData;
 }
 
-export function ScenarioCard({ quizMode, scenario }: ScenarioCardProps) {
+export function ScenarioCard({ scenario }: ScenarioCardProps) {
   const [side, setSide] = useState<CardSide>("front");
   // Keep each face's story position independent so flipping back restores context.
   const [frontIndex, setFrontIndex] = useState(0);
@@ -28,7 +28,13 @@ export function ScenarioCard({ quizMode, scenario }: ScenarioCardProps) {
   }, [activeStories.length, setActiveIndex]);
 
   const flip = useCallback(() => {
-    setSide((current) => (current === "front" ? "back" : "front"));
+    setSide((current) => {
+      if (current === "front") {
+        return "back";
+      }
+
+      return "front";
+    });
   }, []);
 
   useEffect(() => {
@@ -63,49 +69,81 @@ export function ScenarioCard({ quizMode, scenario }: ScenarioCardProps) {
   }, [flip, goNext, goPrevious]);
 
   return (
-    <div className="flip-scene mx-auto h-[690px] w-full max-w-[760px] sm:h-[680px]">
-      <motion.div
-        animate={{ rotateY: side === "back" ? 180 : 0 }}
-        className="flip-card relative h-full w-full"
-        initial={false}
-        transition={{ type: "spring", stiffness: 120, damping: 22, mass: 0.8 }}
-      >
-        <CardFace
-          activeIndex={frontIndex}
-          isActive={side === "front"}
-          onFlip={flip}
-          onNext={() =>
-            setFrontIndex((current) =>
-              Math.min(scenario.frontStories.length - 1, current + 1),
-            )
-          }
-          onPrevious={() =>
-            setFrontIndex((current) => Math.max(0, current - 1))
-          }
-          onSelectStory={setFrontIndex}
-          quizMode={quizMode}
-          scenario={scenario}
-          side="front"
-          stories={scenario.frontStories}
+    <div className="relative mx-auto w-full max-w-[760px] pt-2">
+      <div className="absolute inset-y-2 left-2 z-20 flex items-center sm:left-0 sm:-translate-x-14">
+        <StorySideButton
+          disabled={activeIndex === 0}
+          label="Previous story"
+          onClick={goPrevious}
+          side="previous"
         />
+      </div>
 
-        <CardFace
-          activeIndex={backIndex}
-          isActive={side === "back"}
-          onFlip={flip}
-          onNext={() =>
-            setBackIndex((current) =>
-              Math.min(scenario.backStories.length - 1, current + 1),
-            )
-          }
-          onPrevious={() => setBackIndex((current) => Math.max(0, current - 1))}
-          onSelectStory={setBackIndex}
-          quizMode={quizMode}
-          scenario={scenario}
-          side="back"
-          stories={scenario.backStories}
+      <div className="flip-scene mx-auto h-[690px] w-full sm:h-[680px]">
+        <motion.div
+          animate={{ rotateY: side === "back" ? 180 : 0 }}
+          className="flip-card relative h-full w-full"
+          initial={false}
+          transition={{ type: "spring", stiffness: 120, damping: 22, mass: 0.8 }}
+        >
+          <CardFace
+            activeIndex={frontIndex}
+            isActive={side === "front"}
+            onFlip={flip}
+            onSelectStory={setFrontIndex}
+            scenarioId={scenario.id}
+            side="front"
+            stories={scenario.frontStories}
+          />
+
+          <CardFace
+            activeIndex={backIndex}
+            isActive={side === "back"}
+            onFlip={flip}
+            onSelectStory={setBackIndex}
+            scenarioId={scenario.id}
+            side="back"
+            stories={scenario.backStories}
+          />
+        </motion.div>
+      </div>
+
+      <div className="absolute inset-y-2 right-2 z-20 flex items-center sm:right-0 sm:translate-x-14">
+        <StorySideButton
+          disabled={activeIndex === activeStories.length - 1}
+          label="Next story"
+          onClick={goNext}
+          side="next"
         />
-      </motion.div>
+      </div>
     </div>
+  );
+}
+
+interface StorySideButtonProps {
+  disabled: boolean;
+  label: string;
+  onClick: () => void;
+  side: "previous" | "next";
+}
+
+function StorySideButton({
+  disabled,
+  label,
+  onClick,
+  side,
+}: StorySideButtonProps) {
+  const Icon = side === "previous" ? ArrowLeft : ArrowRight;
+
+  return (
+    <button
+      aria-label={label}
+      className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-stone-200 bg-white/75 text-stone-600 shadow-soft backdrop-blur transition hover:bg-white hover:text-stone-950 disabled:cursor-not-allowed disabled:opacity-25 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
+      disabled={disabled}
+      onClick={onClick}
+      type="button"
+    >
+      <Icon aria-hidden="true" className="h-4 w-4" />
+    </button>
   );
 }

@@ -1,0 +1,42 @@
+import type { ScenarioSection } from "../types/scenario";
+import { SectionNavItem } from "./SectionNavItem";
+
+interface SidebarSectionsProps {
+  activeSectionId: string;
+  onSelectSection: (sectionId: string) => void;
+  sections: ScenarioSection[];
+}
+
+export function SidebarSections({
+  activeSectionId,
+  onSelectSection,
+  sections,
+}: SidebarSectionsProps) {
+  return (
+    <aside className="hidden bg-white/70 px-5 py-6 backdrop-blur-xl lg:sticky lg:top-0 lg:block lg:h-screen">
+      <div className="flex h-full flex-col">
+        <div>
+          <div className="font-mono text-2xl font-semibold text-ink-950">
+            thread<span className="text-stone-500">.traps</span>
+          </div>
+          <p className="mt-3 text-sm leading-6 text-ink-300">
+            JVM concurrency drills for practicing diagnosis.
+          </p>
+        </div>
+
+        <nav className="mt-8 space-y-2" aria-label="Concurrency sections">
+          {sections.map((section) => (
+            <SectionNavItem
+              active={section.id === activeSectionId}
+              key={section.id}
+              onSelect={() => onSelectSection(section.id)}
+              section={section}
+            />
+          ))}
+        </nav>
+
+        <div className="mt-auto" />
+      </div>
+    </aside>
+  );
+}

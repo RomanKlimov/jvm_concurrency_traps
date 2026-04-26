@@ -13,15 +13,23 @@ export interface ScenarioStory {
   diagnosticSnippet?: string;
 }
 
-export interface Scenario {
+export interface ScenarioCardData {
   id: string;
   title: string;
-  runtime: string;
-  category: string;
-  difficulty: string;
+  sectionId: string;
+  subtopicTags: string[];
   symptomTags: string[];
+  isPlaceholder?: boolean;
   frontStories: ScenarioStory[];
   backStories: ScenarioStory[];
+}
+
+export interface ScenarioSection {
+  id: string;
+  title: string;
+  tagline: string;
+  description?: string;
+  cards: ScenarioCardData[];
 }
 
 export type CardSide = "front" | "back";

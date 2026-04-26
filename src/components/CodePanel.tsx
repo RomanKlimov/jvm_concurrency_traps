@@ -13,7 +13,6 @@ interface CodePanelProps {
   language: string;
   maxHeightClass?: string;
   showCopy?: boolean;
-  scrollHint?: string;
 }
 
 export function CodePanel({
@@ -22,7 +21,6 @@ export function CodePanel({
   language,
   maxHeightClass = "max-h-full",
   showCopy = false,
-  scrollHint,
 }: CodePanelProps) {
   const [copied, setCopied] = useState(false);
   const [showScrollHint, setShowScrollHint] = useState(false);
@@ -43,7 +41,7 @@ export function CodePanel({
       const canScroll = element.scrollHeight > element.clientHeight + 8;
       const isAtBottom =
         element.scrollTop + element.clientHeight >= element.scrollHeight - 12;
-      setShowScrollHint(Boolean(scrollHint && canScroll && !isAtBottom));
+      setShowScrollHint(canScroll && !isAtBottom);
     };
 
     updateHint();
@@ -54,7 +52,7 @@ export function CodePanel({
       element.removeEventListener("scroll", updateHint);
       window.removeEventListener("resize", updateHint);
     };
-  }, [code, scrollHint]);
+  }, [code]);
 
   useEffect(() => {
     const handleWindowWheel = (event: WheelEvent) => {
@@ -106,32 +104,21 @@ export function CodePanel({
   }
 
   return (
-    <div className="relative min-h-0 flex flex-1 flex-col overflow-hidden rounded-[8px] border border-ink-800 bg-[#fff9f7] shadow-soft">
-      <div className="flex items-center justify-between gap-3 border-b border-ink-800 bg-white px-3 py-2">
-        <div className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-signal-danger" />
-          <span className="h-2.5 w-2.5 rounded-full bg-signal-warning" />
-          <span className="h-2.5 w-2.5 rounded-full bg-signal-green" />
-          <span className="ml-2 text-xs font-medium uppercase tracking-[0.16em] text-ink-300">
-            {language}
-          </span>
-        </div>
-
-        {showCopy && (
-          <button
-            className="inline-flex items-center gap-2 rounded-[8px] border border-ink-800 bg-white px-3 py-1.5 text-xs font-semibold text-ink-100 transition hover:border-signal-warning/40 hover:bg-orange-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-signal-warning"
-            onClick={copyCode}
-            type="button"
-          >
-            {copied ? (
-              <Check aria-hidden="true" className="h-3.5 w-3.5 text-signal-green" />
-            ) : (
-              <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-            )}
-            {copied ? "Copied" : "Copy all"}
-          </button>
-        )}
-      </div>
+    <div className="relative min-h-0 flex flex-1 flex-col overflow-hidden rounded-[8px] border border-stone-200 bg-stone-50 shadow-soft">
+      {showCopy && (
+        <button
+          aria-label={copied ? "Copied" : "Copy all code"}
+          className="absolute right-3 top-3 z-10 inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-stone-200/60 bg-stone-50/45 text-stone-400 opacity-55 backdrop-blur transition hover:bg-stone-50/90 hover:text-stone-700 hover:opacity-100 focus:opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400"
+          onClick={copyCode}
+          type="button"
+        >
+          {copied ? (
+            <Check aria-hidden="true" className="h-4 w-4 text-signal-green" />
+          ) : (
+            <Copy aria-hidden="true" className="h-4 w-4" />
+          )}
+        </button>
+      )}
 
       <div
         aria-label={`${language} code snippet`}
@@ -178,7 +165,7 @@ export function CodePanel({
               style: {
                 display: "block",
                 background: highlighted
-                  ? "linear-gradient(90deg, rgba(239, 68, 68, 0.13), rgba(249, 115, 22, 0.08))"
+                  ? "linear-gradient(90deg, rgba(220, 38, 38, 0.1), rgba(120, 113, 108, 0.07))"
                   : "transparent",
                 borderLeft: highlighted
                   ? "3px solid rgba(239, 68, 68, 0.78)"
@@ -193,11 +180,7 @@ export function CodePanel({
       </div>
 
       {showScrollHint && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#fff9f7] via-[#fff9f7]/92 to-transparent px-4 pb-3 pt-10">
-          <div className="ml-auto w-fit rounded-full border border-orange-200 bg-white/95 px-3 py-1 text-xs font-medium text-orange-700 shadow-soft">
-            {scrollHint}
-          </div>
-        </div>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-stone-50 via-stone-50/90 to-transparent" />
       )}
     </div>
   );

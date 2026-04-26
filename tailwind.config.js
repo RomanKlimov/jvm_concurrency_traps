@@ -5,26 +5,26 @@ export default {
     extend: {
       colors: {
         ink: {
-          950: "#1f2433",
+          950: "#18181b",
           900: "#ffffff",
-          850: "#f8fafc",
-          800: "#eef2f7",
-          700: "#d8dee9",
-          500: "#8b94a7",
-          300: "#667085",
-          200: "#3f4656",
-          100: "#202433"
+          850: "#fafafa",
+          800: "#e7e5e4",
+          700: "#d6d3d1",
+          500: "#a8a29e",
+          300: "#78716c",
+          200: "#44403c",
+          100: "#292524"
         },
         signal: {
-          danger: "#ef4444",
-          warning: "#f97316",
-          green: "#059669",
-          cyan: "#0891b2"
+          danger: "#dc2626",
+          warning: "#525252",
+          green: "#047857",
+          cyan: "#0f766e"
         }
       },
       fontFamily: {
         sans: [
-          "Inter",
+          "IBM Plex Sans",
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
@@ -33,7 +33,7 @@ export default {
           "sans-serif"
         ],
         mono: [
-          "JetBrains Mono",
+          "IBM Plex Mono",
           "SFMono-Regular",
           "Consolas",
           "Liberation Mono",
@@ -42,8 +42,8 @@ export default {
         ]
       },
       boxShadow: {
-        card: "0 22px 70px rgba(31, 36, 51, 0.10), 0 0 0 1px rgba(31, 36, 51, 0.06)",
-        soft: "0 12px 34px rgba(31, 36, 51, 0.08)"
+        card: "0 18px 48px rgba(28, 25, 23, 0.08), 0 0 0 1px rgba(28, 25, 23, 0.05)",
+        soft: "0 10px 28px rgba(28, 25, 23, 0.06)"
       }
     }
   },

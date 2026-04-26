@@ -1,23 +1,16 @@
-import type { Scenario } from "../types/scenario";
+import type { ScenarioCardData } from "../types/scenario";
 
 interface MetadataBadgesProps {
-  scenario: Scenario;
+  card: ScenarioCardData;
 }
 
-export function MetadataBadges({ scenario }: MetadataBadgesProps) {
-  const badges = [
-    scenario.runtime,
-    scenario.category,
-    scenario.difficulty,
-    ...scenario.symptomTags.map((tag) => `Symptom: ${tag}`),
-  ];
-
+export function MetadataBadges({ card }: MetadataBadgesProps) {
   return (
-    <div className="flex flex-wrap gap-2 sm:max-w-[390px] sm:justify-end">
-      {badges.map((badge) => (
+    <div className="flex flex-wrap gap-2 sm:max-w-[470px] sm:justify-end">
+      {card.subtopicTags.map((badge) => (
         <span
           key={badge}
-          className="rounded-full border border-ink-800 bg-white px-2.5 py-1 text-xs font-medium text-ink-200 shadow-soft"
+          className="rounded-full border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-500"
         >
           {badge}
         </span>
