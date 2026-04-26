@@ -1,24 +1,35 @@
 import type { ScenarioCardData } from "../types/scenario";
 import { CardRailItem } from "./CardRailItem";
+import { SubtopicFilters } from "./SubtopicFilters";
 
 interface CardRailProps {
   activeCardId: string;
+  activeSubtopics: string[];
   cards: ScenarioCardData[];
   onSelectCard: (cardId: string) => void;
+  onSelectSubtopic: (tag: string) => void;
+  subtopics: string[];
 }
 
 export function CardRail({
   activeCardId,
+  activeSubtopics,
   cards,
   onSelectCard,
+  onSelectSubtopic,
+  subtopics,
 }: CardRailProps) {
   return (
     <section
       aria-label="Cases in this section"
-      className="rounded-[8px] border border-stone-200 bg-white p-3 shadow-soft"
+      className="min-w-0"
     >
-      <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold text-stone-950">Cases</h2>
+      <div className="mb-3">
+        <SubtopicFilters
+          activeSubtopics={activeSubtopics}
+          onSelectSubtopic={onSelectSubtopic}
+          subtopics={subtopics}
+        />
       </div>
 
       <div className="scrollbar-subtle flex flex-nowrap gap-3 overflow-x-auto overscroll-x-contain pb-1 pr-1">

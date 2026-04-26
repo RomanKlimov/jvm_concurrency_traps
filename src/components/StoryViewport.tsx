@@ -41,7 +41,7 @@ function StoryContent({ story }: { story: ScenarioStory }) {
           showCopy
         />
         {story.note && (
-          <div className="mt-3 rounded-[8px] border border-stone-200 bg-stone-50 p-3 text-sm leading-6 text-stone-700">
+          <div className="ui-note mt-3">
             {story.note}
           </div>
         )}
@@ -65,7 +65,7 @@ function StoryContent({ story }: { story: ScenarioStory }) {
     <div className="scrollbar-subtle h-full overflow-y-auto p-4 sm:p-5">
       <div className="space-y-5">
         {story.content && (
-          <p className="text-base leading-7 text-stone-700">{story.content}</p>
+          <p className="ui-body">{story.content}</p>
         )}
 
         {story.bullets && (
@@ -79,9 +79,7 @@ function StoryContent({ story }: { story: ScenarioStory }) {
         )}
 
         {story.note && (
-          <div className="rounded-[8px] border border-stone-200 bg-stone-50 p-3 text-sm leading-6 text-stone-700">
-            {story.note}
-          </div>
+          <div className="ui-note">{story.note}</div>
         )}
       </div>
     </div>

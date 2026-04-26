@@ -33,18 +33,18 @@ export function StoryTabs({
               {isActive && (
                 <motion.span
                   layoutId={`active-story-indicator-${indicatorScope}`}
-                  className="absolute inset-0 rounded-full bg-stone-900"
+                  className="absolute inset-0 rounded-full bg-[#6849bf]"
                   transition={{ type: "spring", stiffness: 300, damping: 28 }}
                 />
               )}
               {!isActive && (
-                <span className="absolute inset-0 rounded-full bg-stone-300 opacity-0 transition group-hover:opacity-100" />
+                <span className="absolute inset-0 rounded-full bg-[#6849bf]/25 opacity-0 transition group-hover:opacity-100" />
               )}
             </span>
             <span
               className={cn(
-                "mt-2 block truncate text-left text-xs font-medium transition",
-                isActive ? "text-stone-900" : "text-stone-400 group-hover:text-stone-600",
+                "ui-caption mt-2 block truncate text-left transition",
+                isActive ? "text-[#6849bf]" : "text-stone-400 group-hover:text-[#6849bf]",
               )}
             >
               {story.title}

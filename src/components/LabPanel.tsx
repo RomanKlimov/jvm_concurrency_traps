@@ -17,14 +17,14 @@ export function LabPanel({ story }: LabPanelProps) {
             ))}
           </div>
           {story.note && (
-            <p className="text-sm leading-6 text-stone-600">{story.note}</p>
+            <p className="ui-body-sm text-stone-600">{story.note}</p>
           )}
         </div>
 
         {story.code && (
           <section className="space-y-2">
             {story.codeLabel && (
-              <div className="font-mono text-xs font-medium text-stone-500">
+              <div className="ui-code-label">
                 {story.codeLabel}
               </div>
             )}

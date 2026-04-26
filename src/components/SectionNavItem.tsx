@@ -27,15 +27,13 @@ export function SectionNavItem({
       <div>
         <div
           className={cn(
-            "text-sm font-semibold",
-            active ? "text-stone-950" : "text-stone-700",
+            "ui-item-title",
+            active ? "text-[#6849bf]" : "text-[#6849bf]/85",
           )}
         >
           {section.title}
         </div>
-        <div className="mt-1 text-xs leading-5 text-stone-500">
-          {section.tagline}
-        </div>
+        <div className="ui-caption mt-1">{section.tagline}</div>
       </div>
     </button>
   );

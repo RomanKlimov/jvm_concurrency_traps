@@ -45,7 +45,7 @@ function SideOption({ active, label, onClick }: SideOptionProps) {
     <button
       aria-pressed={active}
       className={cn(
-        "rounded-[6px] border px-3 py-2 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
+        "ui-caption rounded-[6px] border px-3 py-2 text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
         active
           ? "border-stone-200 bg-stone-100 text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.05)]"
           : "border-transparent text-stone-500 hover:bg-stone-100/70 hover:text-stone-800",

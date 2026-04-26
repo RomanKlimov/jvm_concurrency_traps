@@ -12,9 +12,7 @@ export function FixPanel({ story }: FixPanelProps) {
       <div className="space-y-5">
         {story.bullets && (
           <section className="space-y-3">
-            <h3 className="text-sm font-semibold text-stone-900">
-              Fix summary
-            </h3>
+            <h3 className="ui-panel-title">Fix summary</h3>
             <BulletList bullets={story.bullets} checked />
           </section>
         )}
@@ -22,7 +20,7 @@ export function FixPanel({ story }: FixPanelProps) {
         {story.code && (
           <section className="space-y-2">
             {story.codeLabel && (
-              <div className="font-mono text-xs font-medium text-signal-green">
+              <div className="ui-code-label text-signal-green">
                 {story.codeLabel}
               </div>
             )}
@@ -38,7 +36,7 @@ export function FixPanel({ story }: FixPanelProps) {
         )}
 
         {story.note && (
-          <div className="rounded-[8px] border border-emerald-200 bg-emerald-50 p-3 text-sm leading-6 text-emerald-800">
+          <div className="ui-note border-emerald-200 bg-emerald-50 text-emerald-800">
             {story.note}
           </div>
         )}

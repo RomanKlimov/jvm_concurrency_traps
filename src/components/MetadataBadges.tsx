@@ -18,7 +18,7 @@ export function MetadataBadges({ card }: MetadataBadgesProps) {
       {badges.map((badge) => (
         <span
           key={badge}
-          className="rounded-full border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-500"
+          className="ui-badge border-stone-200 bg-white text-stone-500"
         >
           {badge}
         </span>

@@ -24,12 +24,14 @@ export default {
       },
       fontFamily: {
         sans: [
-          "IBM Plex Sans",
+          "Inter",
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
           "BlinkMacSystemFont",
           "Segoe UI",
+          "Helvetica Neue",
+          "Arial",
           "sans-serif"
         ],
         mono: [

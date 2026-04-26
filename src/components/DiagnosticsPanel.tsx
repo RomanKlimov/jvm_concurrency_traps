@@ -15,11 +15,11 @@ export function DiagnosticsPanel({ story }: DiagnosticsPanelProps) {
     <div className="scrollbar-subtle h-full overflow-y-auto p-4 sm:p-5">
       <div className="space-y-5">
         <div className="rounded-[8px] border border-stone-200 bg-stone-50 p-4">
-          <div className="mb-2 flex items-center gap-2 text-sm font-semibold text-stone-700">
+          <div className="ui-panel-title mb-2 flex items-center gap-2 text-stone-800">
             <Activity aria-hidden="true" className="h-4 w-4" />
             Diagnostic path
           </div>
-          <p className="text-sm leading-6 text-stone-700">
+          <p className="ui-body-sm">
             {story.content ??
               "Look for evidence of a cycle rather than a hot CPU loop."}
           </p>
@@ -39,9 +39,7 @@ export function DiagnosticsPanel({ story }: DiagnosticsPanelProps) {
         )}
 
         {story.note && (
-          <div className="rounded-[8px] border border-stone-200 bg-stone-50 p-3 text-sm leading-6 text-stone-700">
-            {story.note}
-          </div>
+          <div className="ui-note">{story.note}</div>
         )}
       </div>
     </div>

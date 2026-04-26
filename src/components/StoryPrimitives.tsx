@@ -18,7 +18,7 @@ export function Badge({ badge }: BadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-semibold",
+        "ui-badge",
         badge.tone === "success"
           ? "border-emerald-200 bg-emerald-50 text-emerald-700"
           : badge.tone === "warning"
@@ -38,8 +38,8 @@ interface CalloutProps {
 
 export function Callout({ children, label = "Key signal" }: CalloutProps) {
   return (
-    <div className="rounded-[8px] border border-stone-200 bg-stone-50 p-4 text-sm leading-6 text-stone-800">
-      <div className="mb-2 flex items-center gap-2 font-semibold text-stone-700">
+    <div className="ui-body-sm rounded-[8px] border border-stone-200 bg-stone-50 p-4 text-stone-800">
+      <div className="ui-panel-title mb-2 flex items-center gap-2 text-stone-800">
         <AlertTriangle aria-hidden="true" className="h-4 w-4" />
         {label}
       </div>
@@ -59,7 +59,7 @@ export function BulletList({ bullets, checked = false }: BulletListProps) {
   return (
     <ul className="space-y-3">
       {bullets.map((bullet) => (
-        <li className="flex gap-3 text-sm leading-6 text-stone-700" key={bullet}>
+        <li className="ui-body-sm flex gap-3" key={bullet}>
           <Icon
             aria-hidden="true"
             className={cn(
@@ -86,7 +86,7 @@ export function CommandsBlock({ block }: CommandsBlockProps) {
   return (
     <div className="overflow-hidden rounded-[8px] border border-stone-200 bg-stone-50 shadow-soft">
       <div className="flex items-center justify-between gap-3 border-b border-stone-200 bg-white/70 px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-medium uppercase tracking-[0.16em] text-stone-500">
+        <div className="ui-caption flex min-w-0 items-center gap-2">
           <TerminalSquare aria-hidden="true" className="h-4 w-4 shrink-0 text-stone-500" />
           <span className="truncate">{block.label ?? "Commands"}</span>
         </div>
@@ -95,7 +95,7 @@ export function CommandsBlock({ block }: CommandsBlockProps) {
           text={commandText}
         />
       </div>
-      <pre className="scrollbar-subtle overflow-auto p-4 font-mono text-sm leading-6 text-stone-800">
+      <pre className="ui-code-snippet">
         <code>{commandText}</code>
       </pre>
     </div>
@@ -114,13 +114,13 @@ export function EvidenceBlock({
   return (
     <div className="overflow-hidden rounded-[8px] border border-stone-200 bg-white shadow-soft">
       <div className="flex items-center justify-between gap-3 border-b border-stone-200 bg-stone-50 px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2 text-xs font-medium uppercase tracking-[0.16em] text-stone-500">
+        <div className="ui-caption flex min-w-0 items-center gap-2">
           <FileTerminal aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span className="truncate">{label}</span>
         </div>
         <CopyButton label={`Copy ${label}`} text={evidence} />
       </div>
-      <pre className="scrollbar-subtle overflow-auto p-4 font-mono text-sm leading-6 text-stone-800">
+      <pre className="ui-code-snippet">
         <code>{evidence}</code>
       </pre>
     </div>

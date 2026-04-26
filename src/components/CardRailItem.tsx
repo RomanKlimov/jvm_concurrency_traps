@@ -14,26 +14,24 @@ export function CardRailItem({ active, card, onSelect }: CardRailItemProps) {
       className={cn(
         "min-w-[220px] flex-none rounded-[8px] border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
         active
-          ? "border-stone-900 bg-stone-50"
+          ? "border-[#6849bf] bg-stone-50 shadow-[inset_0_0_0_1px_#6849bf]"
           : "border-stone-200 bg-white hover:bg-stone-50",
       )}
       onClick={onSelect}
       type="button"
     >
-      <div className="truncate text-sm font-semibold text-stone-950">
-        {card.title}
-      </div>
+      <div className="ui-item-title truncate text-[#6849bf]">{card.title}</div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {card.subtopicTags.slice(0, 2).map((tag) => (
           <span
-            className="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[11px] font-medium text-stone-500"
+            className="ui-badge border-stone-200 bg-white text-stone-500"
             key={tag}
           >
             {tag}
           </span>
         ))}
         {card.isPlaceholder && (
-          <span className="rounded-full border border-stone-200 bg-stone-50 px-2 py-0.5 text-[11px] font-medium text-stone-500">
+          <span className="ui-badge border-stone-200 bg-stone-50 text-stone-500">
             soon
           </span>
         )}

@@ -27,8 +27,9 @@ export function AppShell({
         <div className="min-w-0 px-4 pb-8 pt-4 sm:px-6 lg:px-10 lg:py-8">
           <div className="lg:hidden">
             <div className="mb-4">
-              <div className="font-mono text-xl font-semibold text-ink-950">
-                thread<span className="text-stone-500">.traps</span>
+              <div className="font-mono text-xl font-semibold">
+                <span className="text-[#6849bf]">thread</span>
+                <span className="text-stone-500">.traps</span>
               </div>
             </div>
 
@@ -36,7 +37,7 @@ export function AppShell({
               Select section
             </label>
             <select
-              className="mb-4 w-full rounded-[8px] border border-stone-200 bg-white px-3 py-3 text-sm font-semibold text-stone-950 shadow-soft focus:outline-none focus:ring-2 focus:ring-stone-400"
+              className="ui-item-title mb-4 w-full rounded-[8px] border border-stone-200 bg-white px-3 py-3 shadow-soft focus:outline-none focus:ring-2 focus:ring-stone-400"
               id="section-selector"
               onChange={(event) => onSelectSection(event.target.value)}
               value={activeSectionId}
