@@ -1,4 +1,14 @@
-export type StoryKind = "code" | "text" | "checklist" | "diagnostics";
+export type StoryKind = "code" | "text" | "checklist" | "diagnostics" | "lab" | "fix";
+
+export interface StoryBadge {
+  label: string;
+  tone?: "neutral" | "success" | "warning";
+}
+
+export interface StoryCommandBlock {
+  label?: string;
+  commands: string[];
+}
 
 export interface ScenarioStory {
   id: string;
@@ -6,11 +16,17 @@ export interface ScenarioStory {
   kind: StoryKind;
   content?: string;
   code?: string;
+  codeLabel?: string;
   highlightedLines?: number[];
   bullets?: string[];
   callout?: string;
   note?: string;
-  diagnosticSnippet?: string;
+  badges?: StoryBadge[];
+  commands?: StoryCommandBlock[];
+  expectedEvidence?: string;
+  expectedEvidenceLabel?: string;
+  secondaryBullets?: string[];
+  secondaryBulletsLabel?: string;
 }
 
 export interface ScenarioCardData {
@@ -18,6 +34,9 @@ export interface ScenarioCardData {
   title: string;
   sectionId: string;
   subtopicTags: string[];
+  difficulty?: string;
+  runtimeTags?: string[];
+  categoryTags?: string[];
   symptomTags: string[];
   isPlaceholder?: boolean;
   frontStories: ScenarioStory[];

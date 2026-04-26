@@ -1,8 +1,10 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, CheckCircle2, CircleDot, TerminalSquare } from "lucide-react";
 import type { CardSide, ScenarioStory } from "../types/scenario";
 import { CodePanel } from "./CodePanel";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
+import { FixPanel } from "./FixPanel";
+import { LabPanel } from "./LabPanel";
+import { BulletList, Callout } from "./StoryPrimitives";
 
 interface StoryViewportProps {
   story: ScenarioStory;
@@ -38,12 +40,25 @@ function StoryContent({ story }: { story: ScenarioStory }) {
           language="java"
           showCopy
         />
+        {story.note && (
+          <div className="mt-3 rounded-[8px] border border-stone-200 bg-stone-50 p-3 text-sm leading-6 text-stone-700">
+            {story.note}
+          </div>
+        )}
       </div>
     );
   }
 
+  if (story.kind === "lab") {
+    return <LabPanel story={story} />;
+  }
+
   if (story.kind === "diagnostics") {
     return <DiagnosticsPanel story={story} />;
+  }
+
+  if (story.kind === "fix") {
+    return <FixPanel story={story} />;
   }
 
   return (
@@ -54,35 +69,10 @@ function StoryContent({ story }: { story: ScenarioStory }) {
         )}
 
         {story.bullets && (
-          <ul className="space-y-3">
-            {story.bullets.map((bullet) => (
-              <li className="flex gap-3 text-sm leading-6 text-stone-700" key={bullet}>
-                {story.kind === "checklist" ? (
-                  <CheckCircle2
-                    aria-hidden="true"
-                    className="mt-0.5 h-5 w-5 shrink-0 text-signal-green"
-                  />
-                ) : (
-                  <CircleDot
-                    aria-hidden="true"
-                    className="mt-1 h-4 w-4 shrink-0 text-stone-500"
-                  />
-                )}
-                <span>{bullet}</span>
-              </li>
-            ))}
-          </ul>
+          <BulletList bullets={story.bullets} checked={story.kind === "checklist"} />
         )}
 
-        {story.callout && (
-          <div className="rounded-[8px] border border-stone-200 bg-stone-50 p-4 text-sm leading-6 text-stone-800">
-            <div className="mb-2 flex items-center gap-2 font-semibold text-stone-700">
-              <AlertTriangle aria-hidden="true" className="h-4 w-4" />
-              Key signal
-            </div>
-            {story.callout}
-          </div>
-        )}
+        {story.callout && <Callout>{story.callout}</Callout>}
 
         {story.code && (
           <CodePanel code={story.code} language="java" maxHeightClass="max-h-[235px]" />
@@ -91,13 +81,6 @@ function StoryContent({ story }: { story: ScenarioStory }) {
         {story.note && (
           <div className="rounded-[8px] border border-stone-200 bg-stone-50 p-3 text-sm leading-6 text-stone-700">
             {story.note}
-          </div>
-        )}
-
-        {story.kind === "checklist" && (
-          <div className="flex items-center gap-2 rounded-[8px] border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-500">
-            <TerminalSquare aria-hidden="true" className="h-4 w-4 text-stone-500" />
-            Keep lock order boring and universal.
           </div>
         )}
       </div>

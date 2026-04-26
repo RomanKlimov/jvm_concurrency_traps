@@ -70,7 +70,7 @@ export function ScenarioCard({ scenario }: ScenarioCardProps) {
 
   return (
     <div className="relative mx-auto w-full max-w-[760px] pt-2">
-      <div className="absolute inset-y-2 left-2 z-20 flex items-center sm:left-0 sm:-translate-x-14">
+      <div className="absolute inset-y-2 left-2 z-20 hidden items-center sm:left-0 sm:flex sm:-translate-x-14">
         <StorySideButton
           disabled={activeIndex === 0}
           label="Previous story"
@@ -108,7 +108,7 @@ export function ScenarioCard({ scenario }: ScenarioCardProps) {
         </motion.div>
       </div>
 
-      <div className="absolute inset-y-2 right-2 z-20 flex items-center sm:right-0 sm:translate-x-14">
+      <div className="absolute inset-y-2 right-2 z-20 hidden items-center sm:right-0 sm:flex sm:translate-x-14">
         <StorySideButton
           disabled={activeIndex === activeStories.length - 1}
           label="Next story"
