@@ -20,7 +20,7 @@ export default function App() {
     }
 
     return activeSection.cards.filter((card) =>
-      activeSubtopics.every((tag) => card.subtopicTags.includes(tag)),
+      activeSubtopics.some((tag) => card.subtopicTags.includes(tag)),
     );
   }, [activeSection.cards, activeSubtopics]);
 
@@ -52,7 +52,7 @@ export default function App() {
       const nextCards =
         next.length > 0
           ? activeSection.cards.filter((card) =>
-              next.every((item) => card.subtopicTags.includes(item)),
+              next.some((item) => card.subtopicTags.includes(item)),
             )
           : activeSection.cards;
 
