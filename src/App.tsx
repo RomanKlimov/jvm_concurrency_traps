@@ -3,12 +3,12 @@ import { AppShell } from "./components/AppShell";
 import { ScenarioWorkspace } from "./components/ScenarioWorkspace";
 import { sections } from "./data/scenarios";
 
-const DEFAULT_SECTION_ID = "locks-deadlocks";
-const DEFAULT_CARD_ID = "classic-java-monitor-deadlock";
+const DEFAULT_SECTION = sections[0];
+const DEFAULT_CARD = DEFAULT_SECTION.cards[0];
 
 export default function App() {
-  const [activeSectionId, setActiveSectionId] = useState(DEFAULT_SECTION_ID);
-  const [activeCardId, setActiveCardId] = useState(DEFAULT_CARD_ID);
+  const [activeSectionId, setActiveSectionId] = useState(DEFAULT_SECTION.id);
+  const [activeCardId, setActiveCardId] = useState(DEFAULT_CARD.id);
   const [activeSubtopics, setActiveSubtopics] = useState<string[]>([]);
 
   const activeSection =
