@@ -27,8 +27,7 @@ export function ScenarioCard({ scenario }: ScenarioCardProps) {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (
-        target?.tagName === "INPUT" ||
-        target?.tagName === "TEXTAREA" ||
+        target?.closest("button, a, input, textarea, select") ||
         target?.isContentEditable
       ) {
         return;

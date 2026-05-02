@@ -33,7 +33,7 @@ export function StoryViewport({ story, side }: StoryViewportProps) {
 function StoryContent({ story }: { story: ScenarioStory }) {
   if (story.kind === "code" && story.code) {
     return (
-      <div className="flex h-full flex-col p-4 sm:p-5">
+      <div className="flex h-full min-h-0 flex-col p-4 sm:p-5">
         <CodePanel
           code={story.code}
           highlightedLines={story.highlightedLines}

@@ -26,6 +26,7 @@ export function CodePanel({
   const [showScrollHint, setShowScrollHint] = useState(false);
   const isPointerInsideRef = useRef(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const touchPointRef = useRef<{ x: number; y: number } | null>(null);
   const highlightedSet = useMemo(
     () => new Set(highlightedLines),
     [highlightedLines],
@@ -72,6 +73,63 @@ export function CodePanel({
 
     return () => {
       window.removeEventListener("wheel", handleWindowWheel, { capture: true });
+    };
+  }, []);
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) {
+      return;
+    }
+
+    const handleTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        touchPointRef.current = null;
+        return;
+      }
+
+      const touch = event.touches[0];
+      touchPointRef.current = {
+        x: touch.clientX,
+        y: touch.clientY,
+      };
+    };
+
+    const handleTouchMove = (event: TouchEvent) => {
+      const previousPoint = touchPointRef.current;
+      if (!previousPoint || event.touches.length !== 1) {
+        return;
+      }
+
+      const touch = event.touches[0];
+      const nextPoint = {
+        x: touch.clientX,
+        y: touch.clientY,
+      };
+      const deltaX = previousPoint.x - nextPoint.x;
+      const deltaY = previousPoint.y - nextPoint.y;
+
+      if (scrollCodeBy(deltaX, deltaY)) {
+        event.preventDefault();
+      }
+
+      touchPointRef.current = nextPoint;
+    };
+
+    const handleTouchEnd = () => {
+      touchPointRef.current = null;
+    };
+
+    element.addEventListener("touchstart", handleTouchStart, { passive: true });
+    element.addEventListener("touchmove", handleTouchMove, { passive: false });
+    element.addEventListener("touchend", handleTouchEnd);
+    element.addEventListener("touchcancel", handleTouchEnd);
+
+    return () => {
+      element.removeEventListener("touchstart", handleTouchStart);
+      element.removeEventListener("touchmove", handleTouchMove);
+      element.removeEventListener("touchend", handleTouchEnd);
+      element.removeEventListener("touchcancel", handleTouchEnd);
     };
   }, []);
 

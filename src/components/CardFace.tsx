@@ -39,21 +39,23 @@ export function CardFace({
         transform: isBack ? "rotateY(180deg)" : undefined,
       }}
     >
-      <div className="border-b border-stone-200 px-4 pb-3 pt-4 sm:px-5">
-        <StoryTabs
-          activeIndex={activeIndex}
-          indicatorScope={`${scenarioId}-${side}`}
-          onSelect={onSelectStory}
-          stories={stories}
+      <div className="border-b border-stone-200 px-4 pb-3 pt-3 sm:px-5 sm:pt-4">
+        <StoryControls
+          onFlip={onFlip}
+          side={side}
         />
+
+        <div className="mt-3">
+          <StoryTabs
+            activeIndex={activeIndex}
+            indicatorScope={`${scenarioId}-${side}`}
+            onSelect={onSelectStory}
+            stories={stories}
+          />
+        </div>
       </div>
 
       <StoryViewport story={story} side={side} />
-
-      <StoryControls
-        onFlip={onFlip}
-        side={side}
-      />
     </article>
   );
 }

@@ -1,3 +1,4 @@
+import { BookOpen, Search } from "lucide-react";
 import type { CardSide } from "../types/scenario";
 import { cn } from "../utils/cn";
 
@@ -13,47 +14,51 @@ export function StoryControls({
   const isAnalysis = side === "back";
 
   return (
-    <footer className="flex items-center justify-center border-t border-stone-200 bg-stone-50/70 px-4 py-3 sm:px-5">
+    <div className="flex items-center justify-center">
       <div
         aria-label="Card side"
-        className="grid w-full max-w-[250px] grid-cols-2 rounded-[8px] border border-stone-200 bg-white/70 p-1 shadow-soft backdrop-blur"
+        className="grid w-full grid-cols-2 rounded-[8px] border border-stone-200 bg-stone-50 p-1 shadow-soft sm:max-w-[320px]"
         role="group"
       >
         <SideOption
           active={!isAnalysis}
+          icon={BookOpen}
           label="Scenario"
           onClick={isAnalysis ? onFlip : undefined}
         />
         <SideOption
           active={isAnalysis}
+          icon={Search}
           label="Analysis"
           onClick={isAnalysis ? undefined : onFlip}
         />
       </div>
-    </footer>
+    </div>
   );
 }
 
 interface SideOptionProps {
   active: boolean;
+  icon: typeof BookOpen;
   label: string;
   onClick?: () => void;
 }
 
-function SideOption({ active, label, onClick }: SideOptionProps) {
+function SideOption({ active, icon: Icon, label, onClick }: SideOptionProps) {
   return (
     <button
       aria-pressed={active}
       className={cn(
-        "ui-caption rounded-[6px] border px-3 py-2 text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
+        "inline-flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-[6px] border px-3 text-xs font-semibold leading-5 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
         active
-          ? "border-stone-200 bg-stone-100 text-stone-900 shadow-[0_1px_2px_rgba(28,25,23,0.05)]"
-          : "border-transparent text-stone-500 hover:bg-stone-100/70 hover:text-stone-800",
+          ? "border-[#6849bf] bg-[#6849bf] text-white shadow-[0_1px_2px_rgba(28,25,23,0.08)]"
+          : "border-transparent text-stone-500 hover:bg-white hover:text-stone-900",
       )}
       onClick={onClick}
       type="button"
     >
-      {label}
+      <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      <span className="truncate">{label}</span>
     </button>
   );
 }
