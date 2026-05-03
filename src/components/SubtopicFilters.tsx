@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import type { MouseEvent } from "react";
 import { cn } from "../utils/cn";
 
@@ -35,6 +36,9 @@ export function SubtopicFilters({
             onMouseDown={handleMouseDown}
             type="button"
           >
+            {active && (
+              <Check aria-hidden="true" className="-ml-0.5 h-3 w-3 shrink-0" />
+            )}
             {tag}
           </button>
         );
