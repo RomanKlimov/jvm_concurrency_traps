@@ -6,6 +6,7 @@ interface CardRailProps {
   activeCardId: string;
   activeSubtopics: string[];
   cards: ScenarioCardData[];
+  completedCards: Set<string>;
   onSelectCard: (cardId: string) => void;
   onSelectSubtopic: (tag: string) => void;
   subtopics: string[];
@@ -15,6 +16,7 @@ export function CardRail({
   activeCardId,
   activeSubtopics,
   cards,
+  completedCards,
   onSelectCard,
   onSelectSubtopic,
   subtopics,
@@ -37,6 +39,7 @@ export function CardRail({
           <CardRailItem
             active={card.id === activeCardId}
             card={card}
+            completed={completedCards.has(card.id)}
             key={card.id}
             onSelect={() => onSelectCard(card.id)}
           />

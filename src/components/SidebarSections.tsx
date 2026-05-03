@@ -1,15 +1,17 @@
-import type { ScenarioSection } from "../types/scenario";
+import type { ScenarioSection, SectionProgress } from "../types/scenario";
 import { SectionNavItem } from "./SectionNavItem";
 
 interface SidebarSectionsProps {
   activeSectionId: string;
   onSelectSection: (sectionId: string) => void;
+  sectionProgress: Record<string, SectionProgress>;
   sections: ScenarioSection[];
 }
 
 export function SidebarSections({
   activeSectionId,
   onSelectSection,
+  sectionProgress,
   sections,
 }: SidebarSectionsProps) {
   return (
@@ -31,6 +33,7 @@ export function SidebarSections({
               active={section.id === activeSectionId}
               key={section.id}
               onSelect={() => onSelectSection(section.id)}
+              progress={sectionProgress[section.id]}
               section={section}
             />
           ))}

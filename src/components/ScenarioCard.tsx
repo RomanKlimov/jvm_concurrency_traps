@@ -4,10 +4,16 @@ import type { CardSide, ScenarioCardData } from "../types/scenario";
 import { CardFace } from "./CardFace";
 
 interface ScenarioCardProps {
+  completed: boolean;
+  onToggleCompleted: () => void;
   scenario: ScenarioCardData;
 }
 
-export function ScenarioCard({ scenario }: ScenarioCardProps) {
+export function ScenarioCard({
+  completed,
+  onToggleCompleted,
+  scenario,
+}: ScenarioCardProps) {
   const [side, setSide] = useState<CardSide>("front");
   // Keep each face's story position independent so flipping back restores context.
   const [frontIndex, setFrontIndex] = useState(0);
@@ -54,9 +60,11 @@ export function ScenarioCard({ scenario }: ScenarioCardProps) {
         >
           <CardFace
             activeIndex={frontIndex}
+            completed={completed}
             isActive={side === "front"}
             onFlip={flip}
             onSelectStory={setFrontIndex}
+            onToggleCompleted={onToggleCompleted}
             scenarioId={scenario.id}
             side="front"
             stories={scenario.frontStories}
@@ -64,9 +72,11 @@ export function ScenarioCard({ scenario }: ScenarioCardProps) {
 
           <CardFace
             activeIndex={backIndex}
+            completed={completed}
             isActive={side === "back"}
             onFlip={flip}
             onSelectStory={setBackIndex}
+            onToggleCompleted={onToggleCompleted}
             scenarioId={scenario.id}
             side="back"
             stories={scenario.backStories}

@@ -2,17 +2,70 @@ import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "./components/AppShell";
 import { ScenarioWorkspace } from "./components/ScenarioWorkspace";
 import { sections } from "./data/scenarios";
+import type { SectionProgress } from "./types/scenario";
 
 const DEFAULT_SECTION = sections[0];
 const DEFAULT_CARD = DEFAULT_SECTION.cards[0];
+const COMPLETED_CARDS_STORAGE_KEY = "thread-traps.completed-card-ids";
+const validCardIds = new Set(
+  sections.flatMap((section) => section.cards.map((card) => card.id)),
+);
+
+function readStoredCompletedCards() {
+  try {
+    const rawValue = window.localStorage.getItem(COMPLETED_CARDS_STORAGE_KEY);
+    if (!rawValue) {
+      return [];
+    }
+
+    const parsedValue: unknown = JSON.parse(rawValue);
+    if (!Array.isArray(parsedValue)) {
+      return [];
+    }
+
+    return parsedValue.filter(
+      (cardId): cardId is string =>
+        typeof cardId === "string" && validCardIds.has(cardId),
+    );
+  } catch {
+    return [];
+  }
+}
 
 export default function App() {
   const [activeSectionId, setActiveSectionId] = useState(DEFAULT_SECTION.id);
   const [activeCardId, setActiveCardId] = useState(DEFAULT_CARD.id);
   const [activeSubtopics, setActiveSubtopics] = useState<string[]>([]);
+  const [completedCardIds, setCompletedCardIds] = useState<string[]>(
+    readStoredCompletedCards,
+  );
 
   const activeSection =
     sections.find((section) => section.id === activeSectionId) ?? sections[0];
+  const completedCards = useMemo(
+    () => new Set(completedCardIds),
+    [completedCardIds],
+  );
+  const sectionProgress = useMemo<Record<string, SectionProgress>>(
+    () =>
+      Object.fromEntries(
+        sections.map((section) => {
+          const completed = section.cards.filter((card) =>
+            completedCards.has(card.id),
+          ).length;
+
+          return [
+            section.id,
+            {
+              completed,
+              remaining: section.cards.length - completed,
+              total: section.cards.length,
+            },
+          ];
+        }),
+      ),
+    [completedCards],
+  );
 
   const filteredCards = useMemo(() => {
     if (activeSubtopics.length === 0) {
@@ -42,6 +95,16 @@ export default function App() {
 
   function selectCard(cardId: string) {
     setActiveCardId(cardId);
+  }
+
+  function toggleCardCompleted(cardId: string) {
+    setCompletedCardIds((current) => {
+      if (current.includes(cardId)) {
+        return current.filter((item) => item !== cardId);
+      }
+
+      return [...current, cardId];
+    });
   }
 
   function selectSubtopic(tag: string) {
@@ -91,19 +154,29 @@ export default function App() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [activeSectionId]);
 
+  useEffect(() => {
+    window.localStorage.setItem(
+      COMPLETED_CARDS_STORAGE_KEY,
+      JSON.stringify(completedCardIds),
+    );
+  }, [completedCardIds]);
+
   return (
     <AppShell
       activeSectionId={activeSection.id}
       onSelectSection={selectSection}
+      sectionProgress={sectionProgress}
       sections={sections}
     >
       <ScenarioWorkspace
         activeCard={activeCard}
         activeSection={activeSection}
         activeSubtopics={activeSubtopics}
+        completedCards={completedCards}
         filteredCards={filteredCards}
         onSelectCard={selectCard}
         onSelectSubtopic={selectSubtopic}
+        onToggleCardCompleted={toggleCardCompleted}
       />
     </AppShell>
   );

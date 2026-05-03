@@ -1,17 +1,22 @@
-import type { ScenarioSection } from "../types/scenario";
+import type { ScenarioSection, SectionProgress } from "../types/scenario";
 import { cn } from "../utils/cn";
 
 interface SectionNavItemProps {
   active: boolean;
   onSelect: () => void;
+  progress: SectionProgress;
   section: ScenarioSection;
 }
 
 export function SectionNavItem({
   active,
   onSelect,
+  progress,
   section,
 }: SectionNavItemProps) {
+  const progressPercent = Math.round((progress.completed / progress.total) * 100);
+  const complete = progress.completed === progress.total;
+
   return (
     <button
       aria-current={active ? "page" : undefined}
@@ -24,16 +29,33 @@ export function SectionNavItem({
       onClick={onSelect}
       type="button"
     >
-      <div>
+      <div className="min-w-0">
         <div
           className={cn(
-            "ui-item-title",
+            "ui-item-title flex min-w-0 items-center justify-between gap-3",
             active ? "text-[#6849bf]" : "text-[#6849bf]/85",
           )}
         >
-          {section.title}
+          <span className="truncate">{section.title}</span>
+          <span
+            className={cn(
+              "shrink-0 text-xs font-semibold",
+              complete ? "text-signal-green" : "text-stone-500",
+            )}
+          >
+            {progress.completed}/{progress.total}
+          </span>
         </div>
         <div className="ui-caption mt-1">{section.tagline}</div>
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-stone-200/70">
+          <div
+            className={cn(
+              "h-full rounded-full transition-[width]",
+              complete ? "bg-signal-green" : "bg-[#6849bf]",
+            )}
+            style={{ width: `${progressPercent}%` }}
+          />
+        </div>
       </div>
     </button>
   );

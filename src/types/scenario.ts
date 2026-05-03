@@ -51,4 +51,10 @@ export interface ScenarioSection {
   cards: ScenarioCardData[];
 }
 
+export interface SectionProgress {
+  completed: number;
+  remaining: number;
+  total: number;
+}
+
 export type CardSide = "front" | "back";

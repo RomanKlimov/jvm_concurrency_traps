@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import type { ScenarioSection } from "../types/scenario";
+import type { ScenarioSection, SectionProgress } from "../types/scenario";
 import { SidebarSections } from "./SidebarSections";
 
 interface AppShellProps {
   activeSectionId: string;
   children: ReactNode;
   onSelectSection: (sectionId: string) => void;
+  sectionProgress: Record<string, SectionProgress>;
   sections: ScenarioSection[];
 }
 
@@ -13,6 +14,7 @@ export function AppShell({
   activeSectionId,
   children,
   onSelectSection,
+  sectionProgress,
   sections,
 }: AppShellProps) {
   return (
@@ -21,6 +23,7 @@ export function AppShell({
         <SidebarSections
           activeSectionId={activeSectionId}
           onSelectSection={onSelectSection}
+          sectionProgress={sectionProgress}
           sections={sections}
         />
 
@@ -44,7 +47,8 @@ export function AppShell({
             >
               {sections.map((section) => (
                 <option key={section.id} value={section.id}>
-                  {section.title}
+                  {section.title} · {sectionProgress[section.id]?.completed ?? 0}/
+                  {sectionProgress[section.id]?.total ?? section.cards.length}
                 </option>
               ))}
             </select>

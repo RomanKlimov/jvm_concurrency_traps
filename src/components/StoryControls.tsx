@@ -3,18 +3,20 @@ import type { CardSide } from "../types/scenario";
 import { cn } from "../utils/cn";
 
 interface StoryControlsProps {
+  className?: string;
   onFlip: () => void;
   side: CardSide;
 }
 
 export function StoryControls({
+  className,
   onFlip,
   side,
 }: StoryControlsProps) {
   const isAnalysis = side === "back";
 
   return (
-    <div className="flex items-center justify-center">
+    <div className={cn("flex items-center justify-center", className)}>
       <div
         aria-label="Card side"
         className="grid w-full grid-cols-2 rounded-[8px] border border-stone-200 bg-stone-50 p-1 shadow-soft sm:max-w-[320px]"

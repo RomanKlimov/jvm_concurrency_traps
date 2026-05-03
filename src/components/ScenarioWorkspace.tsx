@@ -6,18 +6,22 @@ interface ScenarioWorkspaceProps {
   activeCard: ScenarioCardData;
   activeSection: ScenarioSection;
   activeSubtopics: string[];
+  completedCards: Set<string>;
   filteredCards: ScenarioCardData[];
   onSelectCard: (cardId: string) => void;
   onSelectSubtopic: (tag: string) => void;
+  onToggleCardCompleted: (cardId: string) => void;
 }
 
 export function ScenarioWorkspace({
   activeCard,
   activeSection,
   activeSubtopics,
+  completedCards,
   filteredCards,
   onSelectCard,
   onSelectSubtopic,
+  onToggleCardCompleted,
 }: ScenarioWorkspaceProps) {
   const subtopics = Array.from(
     new Set(activeSection.cards.flatMap((card) => card.subtopicTags)),
@@ -29,12 +33,18 @@ export function ScenarioWorkspace({
         activeCardId={activeCard.id}
         activeSubtopics={activeSubtopics}
         cards={filteredCards}
+        completedCards={completedCards}
         onSelectCard={onSelectCard}
         onSelectSubtopic={onSelectSubtopic}
         subtopics={subtopics}
       />
 
-      <ScenarioCard key={activeCard.id} scenario={activeCard} />
+      <ScenarioCard
+        completed={completedCards.has(activeCard.id)}
+        key={activeCard.id}
+        onToggleCompleted={() => onToggleCardCompleted(activeCard.id)}
+        scenario={activeCard}
+      />
     </div>
   );
 }

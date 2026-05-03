@@ -1,13 +1,20 @@
+import { CheckCircle2 } from "lucide-react";
 import type { ScenarioCardData } from "../types/scenario";
 import { cn } from "../utils/cn";
 
 interface CardRailItemProps {
   active: boolean;
   card: ScenarioCardData;
+  completed: boolean;
   onSelect: () => void;
 }
 
-export function CardRailItem({ active, card, onSelect }: CardRailItemProps) {
+export function CardRailItem({
+  active,
+  card,
+  completed,
+  onSelect,
+}: CardRailItemProps) {
   return (
     <button
       aria-current={active ? "true" : undefined}
@@ -20,7 +27,15 @@ export function CardRailItem({ active, card, onSelect }: CardRailItemProps) {
       onClick={onSelect}
       type="button"
     >
-      <div className="ui-item-title truncate text-[#6849bf]">{card.title}</div>
+      <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="ui-item-title truncate text-[#6849bf]">{card.title}</div>
+        {completed && (
+          <CheckCircle2
+            aria-label="Completed"
+            className="mt-0.5 h-4 w-4 shrink-0 text-signal-green"
+          />
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {card.subtopicTags.slice(0, 2).map((tag) => (
           <span
