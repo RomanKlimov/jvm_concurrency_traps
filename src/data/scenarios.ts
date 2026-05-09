@@ -250,10 +250,10 @@ const lostUpdateCounter: ScenarioCardData = {
   title: "Lost Update on a Shared Counter",
   sectionId: "visibility-atomicity",
   subtopicTags: ["Read-modify-write races"],
-  difficulty: "Beginner",
+  difficulty: "Intermediate",
   runtimeTags: ["Java"],
   categoryTags: ["Atomicity", "Race Condition"],
-  symptomTags: ["Wrong final count", "No exception", "Flaky result"],
+  symptomTags: ["Undercounted metric", "No exception", "Flaky result"],
   frontStories: [
     {
       id: "code",
@@ -277,16 +277,16 @@ const lostUpdateCounter: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "Multiple request threads update one shared counter, but the reported total does not match the number of completed events.",
+        "A Spring singleton or in-process aggregator keeps a counter for processed requests, retries, or Kafka records. Multiple worker threads update the same field inside one JVM instance.",
       bullets: [
-        "Final count is lower than the expected number of increments",
-        "The bug gets easier to see as load and thread count increase",
-        "No exception is thrown and the process looks healthy",
-        "Retries or repeated test runs produce different totals",
-        "Logging around each event may show that the event happened, while the aggregate counter still undercounts",
+        "The admin endpoint or metric reports fewer events than logs, traces, commits, or audit records prove were completed",
+        "The mismatch gets larger as request rate, consumer parallelism, or thread count increases",
+        "No exception is thrown; CPU, GC, and thread pools may look healthy",
+        "Repeated load tests produce different totals",
+        "Restarting the service only resets the bad counter; the bug returns under concurrency",
       ],
       callout:
-        "The counter is shared mutable state, and counter++ is a compound operation.",
+        "This is an in-process JVM race. An atomic field fixes one shared counter inside one JVM, not a global counter across pods.",
     },
     {
       id: "run-locally",
@@ -341,6 +341,7 @@ const lostUpdateCounter: ScenarioCardData = {
         "Actual count is often lower",
         "The amount lost changes from run to run",
         "There is usually no useful stack trace because nothing crashes",
+        "The final read after join() is intentionally safe enough for the demo; the mismatch is caused by non-atomic updates",
       ],
       secondaryBulletsLabel: "Inspect hints",
       secondaryBullets: [
@@ -361,7 +362,8 @@ const lostUpdateCounter: ScenarioCardData = {
         "Both threads compute the same next value",
         "Both threads write that same next value back",
         "One increment is effectively overwritten by the other",
-        "Visibility alone would not fix this; the update itself must be atomic",
+        "volatile would not fix counter++; it improves visibility for individual reads and writes, but the compound update is still not atomic",
+        "A plain value() method can also return a stale value when called concurrently without a happens-before edge",
       ],
       callout:
         "Lost updates happen when read-modify-write operations are performed on shared state without atomicity.",
@@ -382,10 +384,11 @@ const lostUpdateCounter: ScenarioCardData = {
         },
       ],
       bullets: [
-        "Compare expected work completed with the recorded aggregate",
+        "Compare authoritative completed work with the recorded aggregate: logs, audit rows, Kafka commits, or successful request traces",
         "Repeat the run enough times to catch probabilistic interleavings",
-        "Review shared counters, accumulators, and metrics that use ++, --, +=, or read-then-put patterns",
-        "Use a profiler or metrics only after confirming the code is actually doing a non-atomic update",
+        "Review shared counters, accumulators, and metrics that use ++, --, +=, or get-then-put patterns",
+        "In maps, check for ConcurrentHashMap.get() followed by put(); use merge(), compute(), or an atomic value instead",
+        "Check whether the counter is supposed to be per JVM, per pod, or global for the whole service",
         "A thread dump may show active worker threads, but it will not show the lost interleaving after the fact",
       ],
       expectedEvidence:
@@ -399,19 +402,21 @@ const lostUpdateCounter: ScenarioCardData = {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Use AtomicInteger when you need a simple atomic counter",
+        "Use AtomicLong or AtomicInteger when you need a simple exact in-process counter",
         "Use incrementAndGet() or getAndIncrement() instead of counter++",
-        "Consider LongAdder for very hot counters under heavy contention",
+        "Consider LongAdder for very hot metrics-style counters under heavy contention",
+        "Do not use LongAdder for sequence numbers, IDs, or invariants that require a linearizable exact read",
+        "For counters shared across service instances, use the database, Redis INCR/INCRBY, or another external atomic authority",
         "Keep the shared counter private so all updates go through the safe API",
       ],
       codeLabel: "LostUpdateCounterFixed.java",
-      code: `import java.util.concurrent.atomic.AtomicInteger;
+      code: `import java.util.concurrent.atomic.AtomicLong;
 
 public class LostUpdateCounterFixed {
     private static final int THREADS = 8;
     private static final int INCREMENTS_PER_THREAD = 500_000;
 
-    private static final AtomicInteger counter = new AtomicInteger();
+    private static final AtomicLong counter = new AtomicLong();
 
     public static void main(String[] args) throws InterruptedException {
         Thread[] workers = new Thread[THREADS];
@@ -437,7 +442,7 @@ public class LostUpdateCounterFixed {
     }
 }`,
       note:
-        "AtomicInteger makes the increment indivisible, so competing threads cannot overwrite each other's updates.",
+        "AtomicLong makes the increment indivisible inside this JVM. For a multi-pod service, decide whether the counter is intentionally per-instance or must be stored in an external atomic system.",
     },
   ],
 };
