@@ -679,12 +679,10 @@ const checkThenActIdempotencyRace: ScenarioCardData = {
       bullets: [
         "Two workers process the same message, request, payment, or webhook at nearly the same time",
         "Logs show both workers saw the id as not processed",
-        "The set or map contains only one id afterward, so the final state looks clean",
-        "The duplicate is visible in downstream side effects: two sends, two writes, two charges, or two audit events",
-        "The bug is intermittent and gets easier to trigger under retry storms or consumer rebalances",
+        "The dedup set contains only one id afterward, so the final in-memory state looks clean",
+        "The duplicate is visible downstream: two sends, two writes, two charges, callbacks, or audit rows",
+        "The bug is intermittent and gets easier to trigger under retry storms, duplicate deliveries, or webhook retries",
       ],
-      callout:
-        "A thread-safe collection does not make a multi-step workflow atomic.",
     },
     {
       id: "run-locally",
@@ -764,13 +762,13 @@ public class CheckThenActIdempotencyDemo {
         "contains() and add() are each thread-safe here, but the workflow between them is not atomic.",
       bullets: [
         "Thread A checks the set and sees the id is absent",
-        "Thread B checks the set before Thread A adds the id and also sees it is absent",
+        "Thread B checks the same id before Thread A records it",
         "Both threads perform the side effect",
-        "Both eventually add the same id, so the final set does not show how many times the side effect ran",
+        "Both eventually record the same id, so the final set hides the duplicate side effect",
         "This is a check-then-act race: the condition can change between the check and the action",
       ],
       callout:
-        "Thread-safe data structures protect their own operations, not your whole business transaction.",
+        "The atomic boundary must cover the claim to do the work, not just the collection operation.",
     },
     {
       id: "how-to-diagnose",
@@ -779,11 +777,11 @@ public class CheckThenActIdempotencyDemo {
       content:
         "Use downstream evidence and code review around idempotency boundaries.",
       bullets: [
-        "Compare final in-memory state with side-effect evidence such as emails, charges, writes, callbacks, or audit rows",
+        "Compare final in-memory dedup state with side-effect evidence: emails, charges, writes, callbacks, or audit rows",
         "Look for contains/get followed by side effects and then add/put",
-        "Check whether the operation must be atomic inside one JVM or durable across pods",
-        "Review retry, webhook, consumer rebalance, and duplicate-message paths",
-        "Remember that ConcurrentHashMap does not make external side effects idempotent",
+        "Review retry, webhook, duplicate-delivery, and duplicate-message paths",
+        "Look for logs where two workers both decide they own the same id",
+        "Remember that a clean final set does not prove the side effect ran only once",
       ],
       expectedEvidence:
         "processed ids = 1\nside effects  = 2",
@@ -794,11 +792,11 @@ public class CheckThenActIdempotencyDemo {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Use the return value of add(), putIfAbsent(), compute(), merge(), or another atomic collection operation",
+        "For in-JVM duplicate suppression, use the return value of add(), putIfAbsent(), compute(), merge(), or another atomic claim operation",
         "Perform the in-JVM side effect only in the branch that won the atomic claim",
-        "For real payments, emails, webhooks, or cross-pod idempotency, use a durable idempotency key or unique constraint",
-        "Do not rely on a JVM-local set when duplicates can arrive on multiple service instances",
-        "Be careful marking work as processed before the side effect if failures need retry semantics",
+        "Do not use contains() followed by side effect and then add()",
+        "For payments, emails, webhooks, or cross-pod idempotency, use a durable idempotency key, unique constraint, idempotency table, or state machine",
+        "Be careful claiming before the side effect: if the side effect fails, retry semantics must be explicit",
       ],
       codeLabel: "CheckThenActIdempotencyFixed.java",
       code: `import java.util.Set;
@@ -838,7 +836,7 @@ public class CheckThenActIdempotencyFixed {
     }
 }`,
       note:
-        "The set add becomes the atomic claim. For durable business idempotency, make the claim in a durable store.",
+        "The set add is only an in-JVM atomic claim. For durable business idempotency, make the claim in durable storage and model failure/retry states explicitly.",
     },
   ],
 };
@@ -877,16 +875,14 @@ const stopFlagWithoutVolatile: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A shutdown path sets a boolean flag, but a background worker occasionally keeps running.",
+        "A background worker checks a boolean stop flag, and the shutdown path sets that flag. Under some runtime conditions, the worker keeps running after shutdown starts.",
       bullets: [
         "The service receives a stop signal but does not fully exit",
+        "Executor or graceful shutdown waits until a timeout",
         "A worker thread continues after logs say shutdown started",
-        "The issue changes across JVM versions, hardware, load, and warm-up",
-        "Adding logging sometimes makes the bug disappear",
-        "There is no failed compare-and-set or exception because the problem is visibility, not arithmetic",
+        "The behavior changes across JVM warm-up, load, hardware, or small code changes",
+        "Adding logging inside the loop can make the issue disappear",
       ],
-      callout:
-        "One thread writes the flag, but the worker has no guarantee that it will observe that write.",
     },
     {
       id: "run-locally",
@@ -894,7 +890,7 @@ const stopFlagWithoutVolatile: ScenarioCardData = {
       kind: "lab",
       badges: [{ label: "Non-deterministic", tone: "neutral" }],
       note:
-        "This may not fail on every machine or every run. JIT timing matters.",
+        "This demo uses a tight loop to make the missing visibility edge easier to observe. It may not fail on every machine or every run.",
       codeLabel: "StopFlagNoVolatileDemo.java",
       code: `public class StopFlagNoVolatileDemo {
     private static boolean running = true;
@@ -958,19 +954,19 @@ const stopFlagWithoutVolatile: ScenarioCardData = {
       bullets: [
         "The main thread writes running = false",
         "The worker thread reads running inside a loop",
-        "Without volatile, synchronized, or another safe publication mechanism, the worker is not guaranteed to see the new value promptly or at all",
-        "The JIT and CPU are allowed to optimize around ordinary non-volatile reads in ways that surprise shutdown code",
+        "Without volatile, synchronized, interrupt, or another concurrency primitive, the worker is not guaranteed to observe the write",
+        "The Java Memory Model allows ordinary reads to be optimized or cached when no visibility edge exists",
         "This is a visibility bug; boolean assignment itself is atomic, but visibility is missing",
       ],
       callout:
-        "For cross-thread stop signals, make the signal visible or use interruption.",
+        "A stop signal must be visible to the thread that is supposed to stop.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "This is usually diagnosed by combining symptoms with code review, not by expecting a thread dump to announce the bug.",
+        "Diagnose this by combining shutdown evidence with code review.",
       commands: [
         {
           label: "If the demo is stuck",
@@ -978,11 +974,12 @@ const stopFlagWithoutVolatile: ScenarioCardData = {
         },
       ],
       bullets: [
-        "Confirm the stop path actually executed",
-        "Confirm the worker thread is still alive afterward",
-        "Review stop flags read by one thread and written by another",
-        "Look for missing volatile, missing synchronized blocks, or missing higher-level concurrency primitives",
-        "Be suspicious if adding logging or sleeping changes the behavior",
+        "Confirm the shutdown path actually ran",
+        "Confirm the worker is still alive after the stop signal",
+        "Check whether the worker reads a plain field written by another thread",
+        "Look for missing volatile, missing synchronized, or missing higher-level concurrency primitive",
+        "Be suspicious if println, sleep, or small timing changes alter the behavior",
+        "A thread dump may show the worker still running, but it will not prove the stale read by itself",
       ],
       expectedEvidence:
         "main sends stop\nworker alive after stop = true\nBug reproduced. Use Ctrl+C to stop the process.",
@@ -995,10 +992,11 @@ const stopFlagWithoutVolatile: ScenarioCardData = {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Mark the stop flag volatile when a simple visibility signal is enough",
-        "Keep the loop cooperative and quick to observe shutdown",
-        "Prefer Thread.interrupt() for blocking workers and production shutdown paths",
-        "Avoid relying on println, sleep, or incidental synchronization to make a flag visible",
+        "Use volatile for a simple cross-thread visibility flag",
+        "Use AtomicBoolean when the codebase wants an explicit atomic holder or compare-and-set transitions",
+        "Prefer Thread.interrupt() for workers blocked in sleep, wait, join, queue, or I/O-like APIs",
+        "Check the stop signal between bounded units of work",
+        "Do not rely on logging, sleeping, or incidental synchronization to publish the flag",
       ],
       codeLabel: "StopFlagVolatileFixed.java",
       code: `public class StopFlagVolatileFixed {

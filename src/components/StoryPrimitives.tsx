@@ -80,6 +80,42 @@ interface CommandsBlockProps {
   block: StoryCommandBlock;
 }
 
+function describeCommand(command: string) {
+  if (command === "jps") {
+    return "List running JVM processes and find the target pid.";
+  }
+
+  if (command === "jstack <pid>") {
+    return "Print a thread dump to inspect blocked, waiting, and lock-owning threads.";
+  }
+
+  if (command === "jcmd <pid> Thread.print") {
+    return "Print a JVM thread dump; useful when diagnosing live hangs.";
+  }
+
+  if (command.startsWith("javac ")) {
+    return "Compile the demo source before running it.";
+  }
+
+  if (command.startsWith("for i in ")) {
+    return "Repeat the demo to expose timing-dependent behavior.";
+  }
+
+  if (
+    command.startsWith(
+      "java -Djava.util.concurrent.ForkJoinPool.common.parallelism=",
+    )
+  ) {
+    return "Run with smaller common-pool parallelism to make batching easier to see.";
+  }
+
+  if (command.startsWith("java ")) {
+    return "Run the compiled demo and observe the failure shape.";
+  }
+
+  return undefined;
+}
+
 export function CommandsBlock({ block }: CommandsBlockProps) {
   const commandText = block.commands.join("\n");
 
@@ -95,9 +131,25 @@ export function CommandsBlock({ block }: CommandsBlockProps) {
           text={commandText}
         />
       </div>
-      <pre className="ui-code-snippet">
-        <code>{commandText}</code>
-      </pre>
+      <div className="ui-code-snippet space-y-2">
+        {block.commands.map((command) => {
+          const description = describeCommand(command);
+
+          return (
+            <div
+              className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(13rem,0.9fr)]"
+              key={command}
+            >
+              <code className="min-w-0 break-words">{command}</code>
+              {description && (
+                <span className="ui-caption min-w-0 text-stone-500">
+                  {description}
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
