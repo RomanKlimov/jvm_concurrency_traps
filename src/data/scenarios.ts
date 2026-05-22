@@ -259,8 +259,8 @@ const lostUpdateCounter: ScenarioCardData = {
       id: "code",
       title: "Code",
       kind: "code",
-      code: `class HitCounter {
-    private int count;
+      code: `class ProcessedRecordCounter {
+    private volatile int count;
 
     void increment() {
         count++;
@@ -277,16 +277,14 @@ const lostUpdateCounter: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A Spring singleton or in-process aggregator keeps a counter for processed requests, retries, or Kafka records. Multiple worker threads update the same field inside one JVM instance.",
+        "A Spring singleton, Kafka consumer, retry tracker, or in-process aggregator keeps a custom counter in a field. Multiple request or worker threads increment it inside the same JVM.",
       bullets: [
-        "The admin endpoint or metric reports fewer events than logs, traces, commits, or audit records prove were completed",
-        "The mismatch gets larger as request rate, consumer parallelism, or thread count increases",
-        "No exception is thrown; CPU, GC, and thread pools may look healthy",
+        "The admin endpoint or custom metric reports fewer completed events than audit rows, Kafka commits, request logs, or traces prove happened",
+        "The gap grows as request rate, consumer concurrency, or worker count increases",
+        "No exception is thrown; CPU, GC, and thread pools can look normal",
         "Repeated load tests produce different totals",
-        "Restarting the service only resets the bad counter; the bug returns under concurrency",
+        "Restart resets the counter but does not fix the race",
       ],
-      callout:
-        "This is an in-process JVM race. An atomic field fixes one shared counter inside one JVM, not a global counter across pods.",
     },
     {
       id: "run-locally",
@@ -294,13 +292,13 @@ const lostUpdateCounter: ScenarioCardData = {
       kind: "lab",
       badges: [{ label: "Mostly reproducible", tone: "warning" }],
       note:
-        "The result is probabilistic. If actual equals expected once, run it again.",
+        "The result is probabilistic. volatile makes the final value visible, but increments are still not atomic.",
       codeLabel: "LostUpdateCounterDemo.java",
       code: `public class LostUpdateCounterDemo {
     private static final int THREADS = 8;
     private static final int INCREMENTS_PER_THREAD = 500_000;
 
-    private static int counter = 0;
+    private static volatile int counter = 0;
 
     public static void main(String[] args) throws InterruptedException {
         Thread[] workers = new Thread[THREADS];
@@ -340,6 +338,7 @@ const lostUpdateCounter: ScenarioCardData = {
         "Expected count is THREADS multiplied by INCREMENTS_PER_THREAD",
         "Actual count is often lower",
         "The amount lost changes from run to run",
+        "volatile does not save the increment because counter++ still reads, computes, and writes",
         "There is usually no useful stack trace because nothing crashes",
         "The final read after join() is intentionally safe enough for the demo; the mismatch is caused by non-atomic updates",
       ],
@@ -361,35 +360,23 @@ const lostUpdateCounter: ScenarioCardData = {
         "Two threads can read the same old value at the same time",
         "Both threads compute the same next value",
         "Both threads write that same next value back",
-        "One increment is effectively overwritten by the other",
-        "volatile would not fix counter++; it improves visibility for individual reads and writes, but the compound update is still not atomic",
-        "A plain value() method can also return a stale value when called concurrently without a happens-before edge",
+        "One completed increment is overwritten by the other",
+        "volatile makes reads and writes visible, but it does not make counter++ atomic",
       ],
       callout:
-        "Lost updates happen when read-modify-write operations are performed on shared state without atomicity.",
+        "Lost updates happen when shared read-modify-write state has no atomicity boundary.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "For this class of bug, stress results and code review usually matter more than a single thread dump.",
-      commands: [
-        {
-          label: "Stress run",
-          commands: [
-            "javac LostUpdateCounterDemo.java",
-            "for i in {1..20}; do java LostUpdateCounterDemo; done",
-          ],
-        },
-      ],
+        "Use evidence, not thread dumps, as the primary signal.",
       bullets: [
-        "Compare authoritative completed work with the recorded aggregate: logs, audit rows, Kafka commits, or successful request traces",
-        "Repeat the run enough times to catch probabilistic interleavings",
-        "Review shared counters, accumulators, and metrics that use ++, --, +=, or get-then-put patterns",
-        "In maps, check for ConcurrentHashMap.get() followed by put(); use merge(), compute(), or an atomic value instead",
-        "Check whether the counter is supposed to be per JVM, per pod, or global for the whole service",
-        "A thread dump may show active worker threads, but it will not show the lost interleaving after the fact",
+        "Compare the custom aggregate with an authoritative source: audit table, Kafka offsets, committed records, request logs, or traces",
+        "Repeat under load and vary thread count, request concurrency, or consumer concurrency",
+        "Search for shared fields updated with ++, --, +=, get-then-set, or AtomicLong.get() followed by set()",
+        "A thread dump rarely proves the race after the fact",
       ],
       expectedEvidence:
         "expected = 4000000\nactual   = 2867314\nlost     = 1132686",
@@ -402,11 +389,9 @@ const lostUpdateCounter: ScenarioCardData = {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Use AtomicLong or AtomicInteger when you need a simple exact in-process counter",
-        "Use incrementAndGet() or getAndIncrement() instead of counter++",
-        "Consider LongAdder for very hot metrics-style counters under heavy contention",
-        "Do not use LongAdder for sequence numbers, IDs, or invariants that require a linearizable exact read",
-        "For counters shared across service instances, use the database, Redis INCR/INCRBY, or another external atomic authority",
+        "Use AtomicLong or AtomicInteger for simple exact per-JVM counters",
+        "Use incrementAndGet(), getAndIncrement(), addAndGet(), or updateAndGet(); do not split read and write",
+        "For cross-pod counters, use an external atomic operation: Redis INCR/INCRBY, an atomic SQL update, optimistic locking, or a durable state store",
         "Keep the shared counter private so all updates go through the safe API",
       ],
       codeLabel: "LostUpdateCounterFixed.java",
@@ -443,6 +428,417 @@ public class LostUpdateCounterFixed {
 }`,
       note:
         "AtomicLong makes the increment indivisible inside this JVM. For a multi-pod service, decide whether the counter is intentionally per-instance or must be stored in an external atomic system.",
+    },
+  ],
+};
+
+const atomicLongGetThenSetRace: ScenarioCardData = {
+  id: "atomiclong-get-then-set-race",
+  title: "Broken AtomicLong Watermark Update",
+  sectionId: "visibility-atomicity",
+  subtopicTags: ["Read-modify-write races"],
+  difficulty: "Intermediate",
+  runtimeTags: ["Java"],
+  categoryTags: ["Atomicity", "Atomics"],
+  symptomTags: [
+    "Watermark moves backward",
+    "Atomic field still wrong",
+    "No exception",
+  ],
+  frontStories: [
+    {
+      id: "code",
+      title: "Code",
+      kind: "code",
+      code: `class WatermarkTracker {
+    private final AtomicLong highestOffset = new AtomicLong();
+
+    void record(long offset) {
+        long current = highestOffset.get();
+        if (offset > current) {
+            highestOffset.set(offset);
+        }
+    }
+}`,
+      highlightedLines: [5, 6, 7],
+    },
+    {
+      id: "prod-symptoms",
+      title: "Prod Symptoms",
+      kind: "text",
+      content:
+        "A service tracks the highest processed offset, event timestamp, version, or checkpoint watermark with AtomicLong. Under concurrency, the stored value sometimes regresses even though each individual AtomicLong operation is thread-safe.",
+      bullets: [
+        "Logs or metrics show a lower watermark written after a higher one",
+        "Lag, replay, or checkpoint state contradicts broker offsets, database rows, or audit records",
+        "The code looks safe because the field is AtomicLong",
+        "The issue appears only when lower and higher values are recorded concurrently",
+        "No exception is thrown and thread dumps usually look normal",
+      ],
+    },
+    {
+      id: "run-locally",
+      title: "Run Locally",
+      kind: "lab",
+      badges: [{ label: "Deterministic", tone: "success" }],
+      note:
+        "The lower-offset thread reads first, waits, then overwrites the higher value with a stale decision.",
+      codeLabel: "AtomicLongGetSetRaceDemo.java",
+      code: `import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicLong;
+
+public class AtomicLongGetSetRaceDemo {
+    private static final AtomicLong highestOffset = new AtomicLong();
+    private static final CountDownLatch lowThreadRead = new CountDownLatch(1);
+    private static final CountDownLatch highThreadStored = new CountDownLatch(1);
+
+    public static void main(String[] args) throws Exception {
+        Thread low = new Thread(AtomicLongGetSetRaceDemo::recordOffset100, "offset-100");
+        Thread high = new Thread(AtomicLongGetSetRaceDemo::recordOffset200, "offset-200");
+
+        low.start();
+        high.start();
+
+        low.join();
+        high.join();
+
+        System.out.println("expected highest = 200");
+        System.out.println("actual highest   = " + highestOffset.get());
+    }
+
+    private static void recordOffset100() {
+        try {
+            long current = highestOffset.get();
+            if (100 > current) {
+                lowThreadRead.countDown();
+                highThreadStored.await();
+                highestOffset.set(100);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private static void recordOffset200() {
+        try {
+            lowThreadRead.await();
+            long current = highestOffset.get();
+            if (200 > current) {
+                highestOffset.set(200);
+            }
+            highThreadStored.countDown();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}`,
+      commands: [
+        {
+          label: "Run",
+          commands: [
+            "javac AtomicLongGetSetRaceDemo.java",
+            "java AtomicLongGetSetRaceDemo",
+          ],
+        },
+      ],
+      bullets: [
+        "offset-100 reads the old highest value first",
+        "offset-200 records the newer highest value",
+        "offset-100 resumes and calls set(100) based on its stale check",
+        "The final value is lower than the true highest offset",
+      ],
+      secondaryBulletsLabel: "Inspect hints",
+      secondaryBullets: [
+        "Search for AtomicLong.get() followed by set() inside a conditional update",
+        "Look for max, min, watermark, timestamp, quota, or sequence logic implemented as separate atomic operations",
+        "Thread dumps rarely prove this race after the stale decision has already been applied",
+      ],
+    },
+  ],
+  backStories: [
+    {
+      id: "explanation",
+      title: "Explanation",
+      kind: "text",
+      content:
+        "The bug is the gap between get() and set().",
+      bullets: [
+        "One thread reads the current value and decides its offset should be stored",
+        "Another thread can store a higher value before the first thread calls set()",
+        "The first thread then overwrites the higher value using an old decision",
+        "The AtomicLong did not fail; the algorithm split one logical update into multiple operations",
+        "Use a compound atomic operation when the decision and the write must happen together",
+      ],
+      callout:
+        "Atomic variable does not mean atomic workflow.",
+    },
+    {
+      id: "how-to-diagnose",
+      title: "How to Diagnose",
+      kind: "diagnostics",
+      content:
+        "Look for monotonic values that contradict production evidence.",
+      bullets: [
+        "Compare the in-process watermark with broker offsets, persisted checkpoints, audit records, or event timestamps",
+        "Search for AtomicLong or AtomicInteger code that reads, branches, and later calls set()",
+        "Look for logs where a lower value is stored after a higher value",
+        "Reproduce with stress tests or deterministic latches around the get/set window",
+        "Do not expect thread dumps, JFR, or a profiler to prove the lost interleaving after the fact",
+      ],
+      expectedEvidence:
+        "expected highest = 200\nactual highest   = 100",
+      expectedEvidenceLabel: "Typical output",
+    },
+    {
+      id: "how-to-fix",
+      title: "How to Fix",
+      kind: "fix",
+      bullets: [
+        "Use accumulateAndGet(value, Math::max) for max-style watermarks",
+        "Use updateAndGet(...) when the new value is derived from the current value",
+        "Use compareAndSet in a retry loop for custom conditional updates",
+        "Keep update functions side-effect free because they may be retried",
+        "Do not use get() followed by set() for a conditional update that must be atomic",
+        "For persisted or cross-pod watermarks, use a durable atomic claim or update: conditional SQL update, optimistic locking, Redis script, or a single-writer state store",
+      ],
+      codeLabel: "AtomicLongWatermarkFixed.java",
+      code: `import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicLong;
+
+public class AtomicLongWatermarkFixed {
+    private static final AtomicLong highestOffset = new AtomicLong();
+
+    public static void main(String[] args) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+
+        Thread low = new Thread(() -> recordAfterStart(start, 100), "offset-100");
+        Thread high = new Thread(() -> recordAfterStart(start, 200), "offset-200");
+
+        low.start();
+        high.start();
+        start.countDown();
+
+        low.join();
+        high.join();
+
+        System.out.println("expected highest = 200");
+        System.out.println("actual highest   = " + highestOffset.get());
+    }
+
+    private static void recordAfterStart(CountDownLatch start, long offset) {
+        try {
+            start.await();
+            highestOffset.accumulateAndGet(offset, Math::max);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}`,
+      note:
+        "accumulateAndGet makes the read, comparison, and write one atomic update operation.",
+    },
+  ],
+};
+
+const checkThenActIdempotencyRace: ScenarioCardData = {
+  id: "check-then-act-idempotency-race",
+  title: "Check-Then-Act Race in an Idempotency Guard",
+  sectionId: "visibility-atomicity",
+  subtopicTags: ["Check-then-act races"],
+  difficulty: "Intermediate",
+  runtimeTags: ["Java"],
+  categoryTags: ["Atomicity", "Concurrent Collections"],
+  symptomTags: [
+    "Duplicate side effect",
+    "Thread-safe collection still wrong",
+    "Intermittent race",
+  ],
+  frontStories: [
+    {
+      id: "code",
+      title: "Code",
+      kind: "code",
+      code: `class IdempotencyGuard {
+    private final Set<String> processed = ConcurrentHashMap.newKeySet();
+
+    void handle(String messageId) {
+        if (!processed.contains(messageId)) {
+            chargeCustomer(messageId);
+            processed.add(messageId);
+        }
+    }
+}`,
+      highlightedLines: [2, 5, 6, 7],
+    },
+    {
+      id: "prod-symptoms",
+      title: "Prod Symptoms",
+      kind: "text",
+      content:
+        "A service uses a thread-safe set or map to suppress duplicate work, but the check and the side effect are separate operations.",
+      bullets: [
+        "Two workers process the same message, request, payment, or webhook at nearly the same time",
+        "Logs show both workers saw the id as not processed",
+        "The set or map contains only one id afterward, so the final state looks clean",
+        "The duplicate is visible in downstream side effects: two sends, two writes, two charges, or two audit events",
+        "The bug is intermittent and gets easier to trigger under retry storms or consumer rebalances",
+      ],
+      callout:
+        "A thread-safe collection does not make a multi-step workflow atomic.",
+    },
+    {
+      id: "run-locally",
+      title: "Run Locally",
+      kind: "lab",
+      badges: [{ label: "Deterministic", tone: "success" }],
+      note:
+        "Both workers pass the contains check before either worker records the id as processed.",
+      codeLabel: "CheckThenActIdempotencyDemo.java",
+      code: `import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class CheckThenActIdempotencyDemo {
+    private static final Set<String> processed = ConcurrentHashMap.newKeySet();
+    private static final AtomicInteger sideEffects = new AtomicInteger();
+    private static final CountDownLatch bothChecked = new CountDownLatch(2);
+
+    public static void main(String[] args) throws Exception {
+        Thread first = new Thread(() -> handleBroken("msg-42"), "worker-1");
+        Thread second = new Thread(() -> handleBroken("msg-42"), "worker-2");
+
+        first.start();
+        second.start();
+
+        first.join();
+        second.join();
+
+        System.out.println("processed ids = " + processed.size());
+        System.out.println("side effects  = " + sideEffects.get());
+    }
+
+    private static void handleBroken(String messageId) {
+        try {
+            if (!processed.contains(messageId)) {
+                bothChecked.countDown();
+                bothChecked.await();
+
+                sideEffects.incrementAndGet();
+                processed.add(messageId);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}`,
+      commands: [
+        {
+          label: "Run",
+          commands: [
+            "javac CheckThenActIdempotencyDemo.java",
+            "java CheckThenActIdempotencyDemo",
+          ],
+        },
+      ],
+      bullets: [
+        "Both workers check the same id",
+        "Both observe that it is absent",
+        "Both perform the side effect",
+        "The final set size is one, which can hide the duplicate work",
+      ],
+      secondaryBulletsLabel: "Inspect hints",
+      secondaryBullets: [
+        "Look at side-effect evidence, not only final in-memory state",
+        "Search for contains/get followed by add/put around idempotency, deduplication, or cache-fill logic",
+        "A thread dump usually cannot reconstruct the check-then-act window after it has passed",
+      ],
+    },
+  ],
+  backStories: [
+    {
+      id: "explanation",
+      title: "Explanation",
+      kind: "text",
+      content:
+        "contains() and add() are each thread-safe here, but the workflow between them is not atomic.",
+      bullets: [
+        "Thread A checks the set and sees the id is absent",
+        "Thread B checks the set before Thread A adds the id and also sees it is absent",
+        "Both threads perform the side effect",
+        "Both eventually add the same id, so the final set does not show how many times the side effect ran",
+        "This is a check-then-act race: the condition can change between the check and the action",
+      ],
+      callout:
+        "Thread-safe data structures protect their own operations, not your whole business transaction.",
+    },
+    {
+      id: "how-to-diagnose",
+      title: "How to Diagnose",
+      kind: "diagnostics",
+      content:
+        "Use downstream evidence and code review around idempotency boundaries.",
+      bullets: [
+        "Compare final in-memory state with side-effect evidence such as emails, charges, writes, callbacks, or audit rows",
+        "Look for contains/get followed by side effects and then add/put",
+        "Check whether the operation must be atomic inside one JVM or durable across pods",
+        "Review retry, webhook, consumer rebalance, and duplicate-message paths",
+        "Remember that ConcurrentHashMap does not make external side effects idempotent",
+      ],
+      expectedEvidence:
+        "processed ids = 1\nside effects  = 2",
+      expectedEvidenceLabel: "Typical output",
+    },
+    {
+      id: "how-to-fix",
+      title: "How to Fix",
+      kind: "fix",
+      bullets: [
+        "Use the return value of add(), putIfAbsent(), compute(), merge(), or another atomic collection operation",
+        "Perform the in-JVM side effect only in the branch that won the atomic claim",
+        "For real payments, emails, webhooks, or cross-pod idempotency, use a durable idempotency key or unique constraint",
+        "Do not rely on a JVM-local set when duplicates can arrive on multiple service instances",
+        "Be careful marking work as processed before the side effect if failures need retry semantics",
+      ],
+      codeLabel: "CheckThenActIdempotencyFixed.java",
+      code: `import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class CheckThenActIdempotencyFixed {
+    private static final Set<String> processed = ConcurrentHashMap.newKeySet();
+    private static final AtomicInteger sideEffects = new AtomicInteger();
+
+    public static void main(String[] args) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        Thread first = new Thread(() -> handleAfterStart(start, "msg-42"), "worker-1");
+        Thread second = new Thread(() -> handleAfterStart(start, "msg-42"), "worker-2");
+
+        first.start();
+        second.start();
+        start.countDown();
+
+        first.join();
+        second.join();
+
+        System.out.println("processed ids = " + processed.size());
+        System.out.println("side effects  = " + sideEffects.get());
+    }
+
+    private static void handleAfterStart(CountDownLatch start, String messageId) {
+        try {
+            start.await();
+            if (processed.add(messageId)) {
+                sideEffects.incrementAndGet();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+}`,
+      note:
+        "The set add becomes the atomic claim. For durable business idempotency, make the claim in a durable store.",
     },
   ],
 };
@@ -805,15 +1201,6 @@ public class BrokenLazyInitDemo {
       kind: "diagnostics",
       content:
         "Start with code review around shared lazy fields and first-access paths.",
-      commands: [
-        {
-          label: "Search patterns",
-          commands: [
-            "rg \"static .* = null|if \\(.* == null\\)\" src",
-            "rg \"getInstance|instance|lazy|holder|registry\" src",
-          ],
-        },
-      ],
       bullets: [
         "Find shared fields initialized on demand",
         "Check whether the field is volatile or protected by synchronized on every read/write",
@@ -1470,13 +1857,6 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
         "This is mainly a protocol review bug. Thread dumps are secondary unless threads are stuck waiting forever.",
       commands: [
         {
-          label: "Search patterns",
-          commands: [
-            "rg \"if \\(.*\\) .*wait\\(\" src",
-            "rg \"wait\\(\" src",
-          ],
-        },
-        {
           label: "If stuck",
           commands: ["jps", "jstack <pid>", "jcmd <pid> Thread.print"],
         },
@@ -1550,6 +1930,221 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
 }`,
       note:
         "The second consumer wakes on the first notifyAll, re-checks, and waits again until another item exists.",
+    },
+  ],
+};
+
+const swallowedInterruptDuringShutdown: ScenarioCardData = {
+  id: "swallowed-interrupt-during-shutdown",
+  title: "Swallowed Interrupt During Shutdown",
+  sectionId: "coordination-primitives",
+  subtopicTags: ["Cancellation"],
+  difficulty: "Beginner",
+  runtimeTags: ["Java"],
+  categoryTags: ["Cancellation", "Interrupts"],
+  symptomTags: [
+    "Shutdown hangs",
+    "Worker ignores cancellation",
+    "Process still alive",
+  ],
+  frontStories: [
+    {
+      id: "code",
+      title: "Code",
+      kind: "code",
+      code: `class Poller implements Runnable {
+    private final BlockingQueue<Job> jobs;
+
+    public void run() {
+        while (true) {
+            try {
+                Job job = jobs.take();
+                process(job);
+            } catch (InterruptedException ignored) {
+                // Keep polling.
+            }
+        }
+    }
+}`,
+      highlightedLines: [5, 7, 9, 10],
+    },
+    {
+      id: "prod-symptoms",
+      title: "Prod Symptoms",
+      kind: "text",
+      content:
+        "A deployment, pod termination, or service shutdown sends cancellation, but one background worker keeps running.",
+      bullets: [
+        "Shutdown logs say cancellation was requested, but the JVM process stays alive",
+        "ExecutorService.awaitTermination returns false or the container hits its termination grace period",
+        "A worker thread keeps sleeping, polling, or waiting on a queue after shutdown starts",
+        "Adding more shutdown timeout only hides the problem",
+        "The bug appears only on stop/redeploy paths, not during normal request handling",
+      ],
+      callout:
+        "An interrupt is a cooperative cancellation signal. Swallowing it tells the worker to ignore shutdown.",
+    },
+    {
+      id: "run-locally",
+      title: "Run Locally",
+      kind: "lab",
+      badges: [{ label: "Deterministic", tone: "success" }],
+      note:
+        "shutdownNow interrupts the worker, but the worker catches the interrupt and immediately keeps going.",
+      codeLabel: "SwallowedInterruptShutdownDemo.java",
+      code: `import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+
+public class SwallowedInterruptShutdownDemo {
+    public static void main(String[] args) throws Exception {
+        ExecutorService worker = Executors.newSingleThreadExecutor(named("poller"));
+
+        worker.submit(() -> {
+            while (true) {
+                try {
+                    System.out.println("poller waiting for work");
+                    Thread.sleep(10_000);
+                } catch (InterruptedException ignored) {
+                    System.out.println("poller swallowed interrupt and keeps running");
+                }
+            }
+        });
+
+        Thread.sleep(500);
+        System.out.println("shutdownNow sends interrupt");
+        worker.shutdownNow();
+
+        boolean terminated = worker.awaitTermination(1, TimeUnit.SECONDS);
+        System.out.println("terminated = " + terminated);
+
+        if (!terminated) {
+            System.out.println("Bug reproduced. Use Ctrl+C to stop the process.");
+        }
+    }
+
+    private static ThreadFactory named(String name) {
+        return runnable -> new Thread(runnable, name);
+    }
+}`,
+      commands: [
+        {
+          label: "Run",
+          commands: [
+            "javac SwallowedInterruptShutdownDemo.java",
+            "java SwallowedInterruptShutdownDemo",
+          ],
+        },
+        {
+          label: "Inspect while stuck",
+          commands: ["jps", "jstack <pid>", "jcmd <pid> Thread.print"],
+        },
+      ],
+      bullets: [
+        "The worker starts and enters an interruptible wait",
+        "shutdownNow sends an interrupt to the worker thread",
+        "The worker catches InterruptedException but does not stop",
+        "awaitTermination reports false",
+        "The JVM remains alive until you stop the process",
+      ],
+      secondaryBulletsLabel: "What to look for",
+      secondaryBullets: [
+        "A pool thread still alive after shutdown",
+        "A catch block for InterruptedException that only logs, ignores, or continues",
+        "Thread dumps showing the worker back in sleep, wait, or BlockingQueue.take after cancellation",
+      ],
+    },
+  ],
+  backStories: [
+    {
+      id: "explanation",
+      title: "Explanation",
+      kind: "text",
+      content:
+        "InterruptedException is how many blocking Java APIs report that the current thread was asked to stop waiting.",
+      bullets: [
+        "shutdownNow tries to cancel running executor tasks by interrupting worker threads",
+        "Thread.sleep, BlockingQueue.take, wait, join, and many other blocking APIs respond by throwing InterruptedException",
+        "When InterruptedException is thrown, the interrupted status is cleared",
+        "If the catch block ignores the exception and continues the loop, the cancellation signal is lost",
+        "Cancellation in Java is cooperative: the task must decide to exit, restore the interrupt, or propagate the signal",
+      ],
+      callout:
+        "Catching InterruptedException is a cancellation decision, not just an error-handling detail.",
+    },
+    {
+      id: "how-to-diagnose",
+      title: "How to Diagnose",
+      kind: "diagnostics",
+      content:
+        "Start from shutdown evidence, then inspect interrupt handling in the worker path.",
+      commands: [
+        {
+          label: "If still running",
+          commands: ["jps", "jstack <pid>", "jcmd <pid> Thread.print"],
+        },
+      ],
+      bullets: [
+        "Confirm that shutdownNow, Future.cancel(true), or Thread.interrupt was actually called",
+        "Check whether awaitTermination timed out or the process stayed alive past its shutdown budget",
+        "Capture a thread dump after cancellation and find workers still waiting or sleeping",
+        "Search for catch blocks that swallow InterruptedException or continue the loop unconditionally",
+        "Remember that logging the exception is not enough if the task then keeps running",
+      ],
+      expectedEvidence:
+        "shutdownNow sends interrupt\npoller swallowed interrupt and keeps running\nterminated = false\nBug reproduced. Use Ctrl+C to stop the process.",
+      expectedEvidenceLabel: "Typical output",
+      note:
+        "A thread dump proves the worker is still alive. The bug itself is usually in the catch block that loses the interrupt signal.",
+    },
+    {
+      id: "how-to-fix",
+      title: "How to Fix",
+      kind: "fix",
+      bullets: [
+        "Exit the task when interruption means cancellation",
+        "Restore the interrupted status with Thread.currentThread().interrupt() before returning or breaking out",
+        "Propagate InterruptedException from methods that can let callers decide",
+        "Do not continue a polling loop after interruption unless the code has a very explicit reason",
+        "Use bounded awaitTermination timeouts so shutdown failures are visible",
+      ],
+      codeLabel: "InterruptAwareShutdownFixed.java",
+      code: `import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+
+public class InterruptAwareShutdownFixed {
+    public static void main(String[] args) throws Exception {
+        ExecutorService worker = Executors.newSingleThreadExecutor(named("poller"));
+
+        worker.submit(() -> {
+            try {
+                while (!Thread.currentThread().isInterrupted()) {
+                    System.out.println("poller waiting for work");
+                    Thread.sleep(10_000);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                System.out.println("poller observed interrupt and stops");
+            }
+        });
+
+        Thread.sleep(500);
+        System.out.println("shutdownNow sends interrupt");
+        worker.shutdownNow();
+
+        boolean terminated = worker.awaitTermination(2, TimeUnit.SECONDS);
+        System.out.println("terminated = " + terminated);
+    }
+
+    private static ThreadFactory named(String name) {
+        return runnable -> new Thread(runnable, name);
+    }
+}`,
+      note:
+        "The fixed worker treats interruption as a shutdown signal, restores the interrupted status, and lets the task finish.",
     },
   ],
 };
@@ -3221,13 +3816,6 @@ public class HotCounterContentionDemo {
         "This is mostly a performance diagnosis. Compare implementations and measure the hot path.",
       commands: [
         {
-          label: "Local comparison",
-          commands: [
-            "javac HotCounterContentionDemo.java",
-            "java HotCounterContentionDemo",
-          ],
-        },
-        {
           label: "Optional thread inspection",
           commands: ["jps", "jcmd <pid> Thread.print"],
         },
@@ -3301,17 +3889,19 @@ public class LongAdderCounterFixed {
 export const sections: ScenarioSection[] = [
   {
     id: "visibility-atomicity",
-    title: "Visibility & Atomicity",
+    title: "JMM, Visibility & Atomicity",
     tagline: "Can you spot the race?",
     cards: [
       lostUpdateCounter,
+      atomicLongGetThenSetRace,
+      checkThenActIdempotencyRace,
       stopFlagWithoutVolatile,
       brokenLazyInitialization,
     ],
   },
   {
     id: "locks-deadlocks",
-    title: "Locks & Deadlocks",
+    title: "Locks, Invariants & Deadlocks",
     tagline: "Can you spot the hang?",
     cards: [
       classicJavaMonitorDeadlock,
@@ -3321,17 +3911,18 @@ export const sections: ScenarioSection[] = [
   },
   {
     id: "coordination-primitives",
-    title: "Coordination Primitives",
+    title: "Coordination, Waiting & Cancellation",
     tagline: "Can you spot the broken wait?",
     cards: [
       waitNotifyWithoutConditionLoop,
+      swallowedInterruptDuringShutdown,
       countDownLatchNeverReachesZero,
       semaphorePermitLeak,
     ],
   },
   {
     id: "executors-starvation",
-    title: "Executors & Starvation",
+    title: "Executors, Futures & Starvation",
     tagline: "Can you spot why tasks stop progressing?",
     cards: [
       fixedThreadPoolStarvation,
