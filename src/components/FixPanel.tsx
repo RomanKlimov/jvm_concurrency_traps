@@ -17,6 +17,8 @@ export function FixPanel({ story }: FixPanelProps) {
           </section>
         )}
 
+        {story.content && <p className="ui-body">{story.content}</p>}
+
         {story.code && (
           <section className="space-y-2">
             {story.codeLabel && (

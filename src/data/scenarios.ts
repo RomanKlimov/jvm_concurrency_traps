@@ -1028,7 +1028,7 @@ const stopFlagWithoutVolatile: ScenarioCardData = {
 
 const brokenLazyInitialization: ScenarioCardData = {
   id: "broken-lazy-initialization",
-  title: "Broken Lazy Initialization Without Safe Publication",
+  title: "Racy Lazy Initialization with Side Effects",
   sectionId: "visibility-atomicity",
   subtopicTags: ["Safe publication"],
   difficulty: "Intermediate",
@@ -1049,7 +1049,7 @@ const brokenLazyInitialization: ScenarioCardData = {
 
     static Parser parser() {
         if (parser == null) {
-            parser = new Parser();
+            parser = Parser.loadRulesAndStartRefresher();
         }
         return parser;
     }
@@ -1061,16 +1061,14 @@ const brokenLazyInitialization: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A helper or configuration object is created lazily on first use, and the first burst of traffic sometimes behaves strangely.",
+        "A lazily initialized parser or routing helper loads rules and starts a background refresher on first use.",
       bullets: [
-        "Two or more threads race through the first-access path",
-        "Initialization logs appear more than once",
-        "Rare startup or warm-cache requests see inconsistent helper state",
-        "The bug may disappear once the object is already initialized",
-        "Thread dumps usually show normal request activity, not a clean smoking gun",
+        "Logs around first use show rules loaded twice for the same registry",
+        "Two refresher threads keep polling the same config endpoint",
+        "A first request sees an empty rule table or missing listener registration",
+        "Later requests look normal after one instance is stored and warmed up",
+        "Thread dumps show ordinary request or refresher threads, not a clear wait or deadlock",
       ],
-      callout:
-        "Lazy initialization is shared state publication. It needs a safe publication edge.",
     },
     {
       id: "run-locally",
@@ -1078,7 +1076,7 @@ const brokenLazyInitialization: ScenarioCardData = {
       kind: "lab",
       badges: [{ label: "Non-deterministic", tone: "neutral" }],
       note:
-        "This stress demo exposes the race by counting duplicate initialization. Unsafe partial publication is even harder to force reliably.",
+        "This stress demo exposes the race by counting duplicate registries and duplicate initialization side effects. Unsafe partial publication is a broader risk, but harder to force reliably in a small demo.",
       codeLabel: "BrokenLazyInitDemo.java",
       code: `import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -1092,21 +1090,23 @@ public class BrokenLazyInitDemo {
     private static final int THREADS = 16;
     private static final int ATTEMPTS = 500;
 
-    private static Helper helper;
+    private static RuleRegistry registry;
     private static final AtomicInteger created = new AtomicInteger();
+    private static final AtomicInteger refreshersStarted = new AtomicInteger();
 
-    static Helper helper() {
-        if (helper == null) {
+    static RuleRegistry registry() {
+        if (registry == null) {
             sleepQuietly(1);
-            helper = new Helper(created.incrementAndGet());
+            registry = new RuleRegistry(created.incrementAndGet(), refreshersStarted);
         }
-        return helper;
+        return registry;
     }
 
     public static void main(String[] args) throws Exception {
         for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
-            helper = null;
+            registry = null;
             created.set(0);
+            refreshersStarted.set(0);
             Set<Integer> seenIds = ConcurrentHashMap.newKeySet();
             CountDownLatch start = new CountDownLatch(1);
             ExecutorService pool = Executors.newFixedThreadPool(THREADS);
@@ -1114,7 +1114,7 @@ public class BrokenLazyInitDemo {
             for (int i = 0; i < THREADS; i++) {
                 pool.submit(() -> {
                     start.await();
-                    seenIds.add(helper().id);
+                    seenIds.add(registry().id);
                     return null;
                 });
             }
@@ -1125,7 +1125,8 @@ public class BrokenLazyInitDemo {
 
             if (created.get() > 1) {
                 System.out.println("attempt " + attempt + " created "
-                        + created.get() + " helpers: " + seenIds);
+                        + created.get() + " registries: " + seenIds);
+                System.out.println("refreshers started = " + refreshersStarted.get());
                 return;
             }
         }
@@ -1133,12 +1134,13 @@ public class BrokenLazyInitDemo {
         System.out.println("No race observed. Run again or increase THREADS.");
     }
 
-    static final class Helper {
+    static final class RuleRegistry {
         final int id;
         final int[] table;
 
-        Helper(int id) {
+        RuleRegistry(int id, AtomicInteger refreshersStarted) {
             this.id = id;
+            refreshersStarted.incrementAndGet();
             this.table = new int[1_000];
             for (int i = 0; i < table.length; i++) {
                 table[i] = i;
@@ -1165,7 +1167,9 @@ public class BrokenLazyInitDemo {
         },
       ],
       bullets: [
-        "The demo often reports that more than one Helper was created",
+        "The demo often reports that more than one RuleRegistry was created",
+        "Each created RuleRegistry starts a simulated refresher side effect",
+        "Only one RuleRegistry reference eventually remains in the field, but side effects from losing instances already happened",
         "A quiet run does not prove the code safe; it only means the timing did not expose the race",
         "Real unsafe publication can show up as duplicate initialization, stale state, or rare inconsistent behavior",
       ],
@@ -1182,16 +1186,19 @@ public class BrokenLazyInitDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The object reference is published to other threads without synchronization or a volatile write.",
+        "This lazy initialization path has two related problems. The visible failure is duplicate initialization: multiple threads can observe registry == null and run initialization. The deeper JMM issue is unsafe publication: the initialized reference is stored in a shared field without volatile, synchronized, class initialization, or another happens-before edge.",
       bullets: [
-        "Multiple threads can observe helper == null and create separate instances",
-        "A thread can observe the shared reference without a proper happens-before edge from the initialization path",
-        "Final fields help with final-field semantics, but they do not make arbitrary lazy publication patterns correct",
-        "Broken lazy initialization often appears only during startup, cache warm-up, or first traffic spikes",
-        "The fix is to make initialization and publication one safe operation",
+        "Multiple threads can observe registry == null",
+        "More than one thread can run expensive initialization",
+        "Each initialization can start side effects: refreshers, listeners, metrics, connection pools, or cache warm-up",
+        "Only one reference eventually remains in the field, but side effects from losing instances may keep running",
+        "Without a happens-before edge, another thread can read the shared reference without a guarantee that it also sees all writes performed during initialization",
+        "In practice, that can look like null or default fields, missing rules, empty config, or listeners that were supposed to be registered",
+        "These bugs are rare and very hard to reproduce after the fact",
+        "This code has no safe publication edge, so the pattern can fail even when duplicate side effects are not obvious",
       ],
       callout:
-        "Lazy construction and shared publication are part of the same concurrency protocol.",
+        "The production symptom is duplicate initialization. Unsafe publication is why the same pattern can also expose not-fully-visible initialized state.",
     },
     {
       id: "how-to-diagnose",
@@ -1200,27 +1207,30 @@ public class BrokenLazyInitDemo {
       content:
         "Start with code review around shared lazy fields and first-access paths.",
       bullets: [
-        "Find shared fields initialized on demand",
-        "Check whether the field is volatile or protected by synchronized on every read/write",
-        "Check whether the code uses the initialization-on-demand holder idiom or enum singleton",
-        "Correlate weird first-request symptoms with duplicate initialization logs",
-        "Do not expect jstack to identify unsafe publication after the race has already happened",
+        "Look for static or singleton fields initialized on demand",
+        "Check for if (field == null) followed by assignment without synchronized, volatile, holder idiom, enum singleton, or class initialization safety",
+        "Correlate first-request or cold-start failures with duplicate initialization logs",
+        "Check whether initialization has side effects: scheduled refreshers, listener registration, metric registration, connection pools, cache warm-up, files, or background tasks",
       ],
       expectedEvidence:
-        "attempt 1 created 8 helpers: [1, 2, 3, 4, 5, 6, 7, 8]",
+        "attempt 1 created 8 registries: [1, 2, 3, 4, 5, 6, 7, 8]\nrefreshers started = 8",
       expectedEvidenceLabel: "Typical stress evidence",
       note:
-        "Duplicate construction is one visible symptom. The broader problem is unsafe publication of shared initialized state.",
+        "Duplicate construction is visible here because initialization has a side effect. The broader problem is unsafe publication of shared initialized state.",
     },
     {
       id: "how-to-fix",
       title: "How to Fix",
       kind: "fix",
+      content:
+        "This fixed demo uses the initialization-on-demand holder idiom, a well-known Effective Java pattern for lazy initialization of static fields. It is safe here because JVM class initialization runs once and safely publishes Holder.INSTANCE to all threads.",
       bullets: [
-        "Use the initialization-on-demand holder idiom for simple lazy singletons",
+        "Prefer eager initialization or static final when lazy loading is not needed",
+        "Use the initialization-on-demand holder idiom for simple parameterless lazy singletons",
         "Use synchronized lazy initialization when parameters or checked failures make a holder awkward",
         "Avoid double-checked locking unless the field is volatile and the pattern is implemented carefully",
         "Keep initialization side effects idempotent where possible",
+        "Do not start refreshers, listeners, or other external side effects from a racy lazy initializer; losing instances can leave those side effects running",
       ],
       codeLabel: "LazyInitHolderFixed.java",
       code: `import java.util.Set;
@@ -1234,13 +1244,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class LazyInitHolderFixed {
     private static final int THREADS = 16;
     private static final AtomicInteger created = new AtomicInteger();
+    private static final AtomicInteger refreshersStarted = new AtomicInteger();
 
-    static Helper helper() {
+    static RuleRegistry registry() {
         return Holder.INSTANCE;
     }
 
     private static class Holder {
-        private static final Helper INSTANCE = new Helper(created.incrementAndGet());
+        private static final RuleRegistry INSTANCE = createRegistry();
+
+        private static RuleRegistry createRegistry() {
+            sleepQuietly(1);
+            return new RuleRegistry(created.incrementAndGet(), refreshersStarted);
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -1251,7 +1267,7 @@ public class LazyInitHolderFixed {
         for (int i = 0; i < THREADS; i++) {
             pool.submit(() -> {
                 start.await();
-                seenIds.add(helper().id);
+                seenIds.add(registry().id);
                 return null;
             });
         }
@@ -1260,25 +1276,33 @@ public class LazyInitHolderFixed {
         pool.shutdown();
         pool.awaitTermination(5, TimeUnit.SECONDS);
 
-        System.out.println("created helpers = " + created.get());
+        System.out.println("created registries = " + created.get());
+        System.out.println("refreshers started = " + refreshersStarted.get());
         System.out.println("seen ids = " + seenIds);
     }
 
-    static final class Helper {
+    static final class RuleRegistry {
         final int id;
         final int[] table;
 
-        Helper(int id) {
+        RuleRegistry(int id, AtomicInteger refreshersStarted) {
             this.id = id;
+            refreshersStarted.incrementAndGet();
             this.table = new int[1_000];
             for (int i = 0; i < table.length; i++) {
                 table[i] = i;
             }
         }
     }
+
+    private static void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
 }`,
-      note:
-        "Class initialization safely publishes Holder.INSTANCE exactly once.",
     },
   ],
 };
