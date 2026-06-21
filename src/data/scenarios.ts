@@ -2471,16 +2471,17 @@ semaphore.release();`,
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A throttled section works at first, then gradually admits less work until nothing gets through.",
+        "A Semaphore limits concurrent calls to a downstream service. Exceptional paths leak permits, so effective capacity decreases after each failure.",
       bullets: [
-        "Throughput drops as more exceptional paths occur",
-        "Threads pile up waiting to acquire permits",
-        "The process is alive but no new work enters the protected section",
-        "Restart restores throughput because permits are recreated",
-        "The failing path may be rare, so the leak accumulates slowly",
+        "Throughput falls gradually as failures accumulate",
+        "Queueing time grows while fewer calls reach the downstream service",
+        "Threads pile up in Semaphore.acquire()",
+        "CPU stays low because callers are parked",
+        "Restart restores the original capacity",
+        "Once every permit is leaked, no new call enters the protected section",
       ],
       callout:
-        "Semaphore permits are finite. A leaked permit permanently reduces capacity.",
+        "Each skipped release reduces this Semaphore's effective capacity until another release occurs or the Semaphore is recreated.",
     },
     {
       id: "run-locally",
@@ -2488,7 +2489,7 @@ semaphore.release();`,
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "The first two workers acquire both permits and fail before release. Later workers cannot enter.",
+        "The first two workers leak both permits before the remaining workers start.",
       codeLabel: "SemaphorePermitLeakDemo.java",
       code: `import java.util.ArrayList;
 import java.util.List;
@@ -2500,34 +2501,50 @@ public class SemaphorePermitLeakDemo {
     public static void main(String[] args) throws Exception {
         List<Thread> workers = new ArrayList<>();
 
-        for (int i = 1; i <= 5; i++) {
-            final int workerId = i;
-            Thread worker = new Thread(() -> doWork(workerId), "worker-" + i);
-            worker.setUncaughtExceptionHandler((thread, error) ->
-                    System.out.println(thread.getName() + " failed: " + error));
+        Thread first = failingWorker(1);
+        Thread second = failingWorker(2);
+        first.start();
+        second.start();
+        first.join();
+        second.join();
+
+        System.out.println("available permits after failures = "
+                + gate.availablePermits());
+
+        for (int i = 3; i <= 5; i++) {
+            Thread worker = new Thread(() -> doWork(), "worker-" + i);
             workers.add(worker);
             worker.start();
-            Thread.sleep(100);
         }
 
-        Thread.sleep(1_000);
+        Thread.sleep(500);
         for (Thread worker : workers) {
             System.out.println(worker.getName() + " state = " + worker.getState());
         }
     }
 
-    private static void doWork(int workerId) {
+    private static Thread failingWorker(int workerId) {
+        Thread worker = new Thread(() -> {
+            try {
+                gate.acquire();
+                System.out.println("worker " + workerId + " acquired permit");
+                throw new RuntimeException("failed before release");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "worker-" + workerId);
+        worker.setUncaughtExceptionHandler((thread, error) ->
+                System.out.println(thread.getName() + " failed: " + error));
+        return worker;
+    }
+
+    private static void doWork() {
         try {
             gate.acquire();
-            System.out.println("worker " + workerId + " acquired permit");
-
-            if (workerId <= 2) {
-                throw new RuntimeException("failed before release");
-            }
-
-            sleepQuietly(500);
+            System.out.println(Thread.currentThread().getName()
+                    + " acquired permit");
+            sleepQuietly(300);
             gate.release();
-            System.out.println("worker " + workerId + " released permit");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -2557,6 +2574,7 @@ public class SemaphorePermitLeakDemo {
       bullets: [
         "worker 1 and worker 2 acquire permits and fail",
         "No permit is released for those failures",
+        "availablePermits() reports zero before later workers start",
         "Later workers wait in acquire",
         "The protected section has capacity zero after both permits leak",
       ],
@@ -2574,23 +2592,24 @@ public class SemaphorePermitLeakDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "A semaphore is a pool of permits. acquire removes one permit, and release returns it.",
+        "In this code, Semaphore is used as a concurrency counter. Every successful acquire must eventually be balanced by exactly one release.",
       bullets: [
-        "The first failing worker keeps one permit forever",
-        "The second failing worker keeps the other permit forever",
-        "All later workers wait because the semaphore has no permits left",
-        "This looks like a hang even though there is no circular dependency",
-        "The release must run for every successful acquire, even when work fails",
+        "acquire() decrements the available permit count",
+        "An exception skips release()",
+        "Each skipped release reduces this Semaphore's effective capacity",
+        "After all permits are lost, later callers wait indefinitely",
+        "Semaphore does not track thread ownership or enforce a maximum permit count",
+        "Releasing without a successful acquire causes the opposite bug: the concurrency limit grows",
       ],
       callout:
-        "Permit ownership has the same discipline as explicit lock ownership: release in finally.",
+        "A successful acquire creates an accounting obligation: release exactly one permit when the protected attempt ends.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "Blocked threads and code review around acquire/release paths usually reveal the leak.",
+        "Use thread dumps to find blocked callers, then use metrics and code review to distinguish a leak from normal saturation.",
       commands: [
         {
           label: "Commands",
@@ -2598,11 +2617,12 @@ public class SemaphorePermitLeakDemo {
         },
       ],
       bullets: [
-        "Look for many threads parked under Semaphore.acquire",
-        "Check logs for failures after acquiring a permit",
-        "Search for acquire calls that are not paired with release in finally",
-        "Check whether release is called only after success instead of after terminal completion",
-        "If metrics exist, watch available permits drift downward after failures",
+        "Look for callers parked in Semaphore.acquire()",
+        "Compare configured capacity, available permits, queued callers, and active protected operations",
+        "Check whether permits recover after active operations complete",
+        "Correlate permanent capacity loss with exceptions and early returns after acquire()",
+        "Inspect interrupted acquire paths and verify that they do not release",
+        "Inspect release paths for both missing releases and over-release",
       ],
       expectedEvidence:
         "\"worker-3\" #... WAITING (parking)\n  at jdk.internal.misc.Unsafe.park(Native Method)\n  at java.util.concurrent.locks.LockSupport.park(LockSupport.java:...)\n  at java.util.concurrent.Semaphore.acquire(Semaphore.java:...)",
@@ -2613,10 +2633,13 @@ public class SemaphorePermitLeakDemo {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Release permits in finally after a successful acquire",
-        "Track whether acquire succeeded before releasing",
-        "Keep permit ownership local and obvious",
-        "Use tryAcquire with timeout when callers need bounded waiting",
+        "Release exactly once in finally after a successful acquire",
+        "Do not release when acquire() was interrupted or otherwise failed",
+        "Keep acquisition and release accounting in one small code scope",
+        "Use tryAcquire(timeout) for bounded waiting, not as a fix for permit leaks",
+        "Treat timeout as rejected or deferred work, not successful admission",
+        "Monitor effective capacity and queued callers",
+        "Do not increase permit count, enable fairness, or restart as a substitute for fixing the accounting",
       ],
       codeLabel: "SemaphorePermitFinallyFixed.java",
       code: `import java.util.ArrayList;
@@ -2643,26 +2666,24 @@ public class SemaphorePermitFinallyFixed {
     }
 
     private static void doWork(int workerId) {
-        boolean acquired = false;
         try {
             gate.acquire();
-            acquired = true;
-            System.out.println("worker " + workerId + " acquired permit");
+            try {
+                System.out.println("worker " + workerId + " acquired permit");
 
-            if (workerId <= 2) {
-                throw new RuntimeException("failed during work");
+                if (workerId <= 2) {
+                    throw new RuntimeException("failed during work");
+                }
+
+                sleepQuietly(300);
+                System.out.println("worker " + workerId + " completed work");
+            } finally {
+                gate.release();
             }
-
-            sleepQuietly(300);
-            System.out.println("worker " + workerId + " completed work");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException error) {
             System.out.println("worker " + workerId + " failed: " + error);
-        } finally {
-            if (acquired) {
-                gate.release();
-            }
         }
     }
 
@@ -2675,7 +2696,7 @@ public class SemaphorePermitFinallyFixed {
     }
 }`,
       note:
-        "Only the code that successfully acquired a permit releases it.",
+        "The inner finally is entered only after acquire() succeeds, so each admitted attempt releases exactly one permit.",
     },
   ],
 };
