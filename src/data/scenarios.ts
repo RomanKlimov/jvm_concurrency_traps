@@ -1570,13 +1570,13 @@ try {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A cache lookup path holds a read lock and tries to become a writer when a value is missing.",
+        "A cache or routing-table lookup holds a read lock for normal reads, then tries to acquire the write lock on a miss or refresh path.",
       bullets: [
-        "Requests only hang on cache-miss or refresh paths",
-        "The code looks reasonable because it is already holding a read lock",
-        "CPU stays low while a thread waits for the write lock",
-        "Other readers may continue or pile up depending on lock fairness and timing",
-        "The problem is a broken locking protocol, not a slow load function",
+        "Hot-cache reads may keep working while cold-key or refresh requests hang",
+        "CPU is usually low because the stuck thread is parked, not spinning",
+        "The hang appears near cache miss, reload, or invalidation code",
+        "Thread dumps show a waiter parked in ReentrantReadWriteLock write-lock acquisition",
+        "The loader may look suspicious, but the root cause is the lock upgrade protocol",
       ],
       callout:
         "ReentrantReadWriteLock supports downgrading from write to read, but upgrading from read to write is a trap.",
@@ -1658,13 +1658,14 @@ public class ReadWriteLockUpgradeDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The thread is trying to upgrade from read mode to write mode without releasing the read lock first.",
+        "ReentrantReadWriteLock allows downgrading from write lock to read lock, but it does not safely support upgrading from read lock to write lock.",
       bullets: [
         "A write lock requires exclusive access",
-        "The current thread is still counted as a reader",
-        "The writer cannot proceed while readers exist",
-        "The reader cannot finish because it is waiting for the writer acquisition to complete",
-        "With multiple readers, upgrade attempts become even more fragile",
+        "The current thread is still counted as a reader while it holds the read lock",
+        "The write lock cannot be acquired while readers exist",
+        "The thread cannot release its read lock because it is waiting inside writeLock().lock()",
+        "This can block progress even with one application thread",
+        "With multiple readers, the protocol becomes even harder to reason about",
       ],
       callout:
         "Treat read-to-write upgrade as a protocol redesign, not as another nested lock.",
@@ -1683,8 +1684,8 @@ public class ReadWriteLockUpgradeDemo {
       ],
       bullets: [
         "Look for a thread parked under ReentrantReadWriteLock write-lock acquisition",
-        "Review the stack above that acquisition for an already-held read lock",
-        "Search for readLock().lock() followed by writeLock().lock() in the same control path",
+        "Check whether the same call path already acquired readLock()",
+        "Inspect cache miss, refresh, reload, and invalidation paths",
         "Check whether the code re-checks the cache condition after acquiring the write lock",
         "jstack can show the parked writer, but it may not print a Java-level deadlock section because ReentrantReadWriteLock waits through AQS/LockSupport, not intrinsic monitor ownership",
       ],
@@ -1700,7 +1701,10 @@ public class ReadWriteLockUpgradeDemo {
         "Read under the read lock first",
         "Release the read lock before acquiring the write lock",
         "Re-check the condition under the write lock because another writer may have filled the value",
-        "Keep the load/update section as small as practical",
+        "Keep the write-locked update small",
+        "Avoid slow remote loading while holding the write lock unless blocking all readers is acceptable",
+        "Do not expect fairness mode, bigger pools, or timeouts to fix a broken upgrade protocol",
+        "Consider a higher-level cache abstraction when get-or-load semantics are the real requirement",
       ],
       codeLabel: "ReadWriteLockUpgradeFixed.java",
       code: `import java.util.HashMap;
@@ -1732,11 +1736,13 @@ public class ReadWriteLockUpgradeFixed {
             rw.readLock().unlock();
         }
 
+        String loaded = load(key);
+
         rw.writeLock().lock();
         try {
             String value = cache.get(key);
             if (value == null) {
-                value = "loaded";
+                value = loaded;
                 cache.put(key, value);
             }
             return value;
@@ -1744,9 +1750,21 @@ public class ReadWriteLockUpgradeFixed {
             rw.writeLock().unlock();
         }
     }
+
+    private static String load(String key) {
+        System.out.println(Thread.currentThread().getName()
+                + " loading " + key + " outside the write lock");
+        try {
+            Thread.sleep(200);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RuntimeException("load interrupted", e);
+        }
+        return "loaded-" + key;
+    }
 }`,
       note:
-        "The second check under the write lock prevents duplicate loading after another thread wins the race.",
+        "Loading outside the write lock keeps readers moving, but concurrent misses may duplicate the load. The second check prevents duplicate cache updates; a production cache may also coalesce in-flight loads.",
     },
   ],
 };
