@@ -140,14 +140,14 @@ const classicJavaMonitorDeadlock: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "Imagine these two methods are called concurrently by different threads in production.",
+        "A transfer path and a reconciliation path both protect account and ledger state, but they acquire the same monitors in different orders.",
       bullets: [
-        "Some requests never complete",
-        "Timeout rate rises",
-        "CPU stays low or moderate",
-        "The service does not fully crash",
-        "Thread dump shows blocked threads waiting on monitors",
-        "Restart may temporarily help, but the bug returns",
+        "A small set of requests never completes",
+        "Timeout rate rises while the JVM process remains alive",
+        "CPU is not necessarily high",
+        "Health checks may still pass if they do not touch the blocked path",
+        "Thread dumps show request threads BLOCKED on Java monitors",
+        "Restart clears the current hang, but the issue returns under the same interleaving",
       ],
       callout:
         "This often feels like 'the app is stuck' even though the process is still alive.",
@@ -157,7 +157,8 @@ const classicJavaMonitorDeadlock: ScenarioCardData = {
       title: "Run Locally",
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
-      note: "This example should reproduce the deadlock on nearly every run.",
+      note:
+        "This demo forces the bad interleaving by letting each thread acquire one monitor before requesting the other.",
       code: runnableDeadlockCode,
       codeLabel: "ClassicMonitorDeadlockDemo.java",
       commands: [
@@ -167,10 +168,10 @@ const classicJavaMonitorDeadlock: ScenarioCardData = {
         },
       ],
       bullets: [
-        "Both threads start running",
-        "One thread acquires accountLock",
-        "The other thread acquires ledgerLock",
-        "After that, progress stops",
+        "transfer-thread acquires accountLock",
+        "reconcile-thread acquires ledgerLock",
+        "Each thread then waits for the monitor held by the other",
+        "The main thread waits in join()",
         "The Java process remains alive",
         "The final println is usually never reached",
       ],
@@ -188,14 +189,17 @@ const classicJavaMonitorDeadlock: ScenarioCardData = {
       title: "Explanation",
       kind: "text",
       content:
-        "This code can deadlock because the two methods acquire the same locks in opposite order.",
+        "This is a Java monitor deadlock caused by inconsistent lock ordering.",
       bullets: [
+        "synchronized acquires an intrinsic monitor for the locked object",
         "transfer() acquires accountLock first, then ledgerLock",
         "reconcile() acquires ledgerLock first, then accountLock",
         "If two threads enter these methods at the same time, each thread can hold one lock and wait forever for the other",
-        "That creates a circular wait condition, which is one of the classic ingredients of deadlock",
+        "The JVM marks those worker threads as BLOCKED because they are waiting to enter synchronized blocks",
+        "One blocked thread is not enough to prove deadlock; the key signal is a wait cycle",
       ],
-      callout: "Deadlock here is caused by inconsistent lock ordering.",
+      callout:
+        "The root cause is not synchronized itself. The root cause is that the code has no single lock order for the shared invariants.",
     },
     {
       id: "how-to-diagnose",
@@ -214,33 +218,35 @@ const classicJavaMonitorDeadlock: ScenarioCardData = {
         },
       ],
       bullets: [
-        "Capture a thread dump from the running process",
-        "Look for a 'Found one Java-level deadlock' section",
+        "Use jps to find the JVM pid",
+        "Use jstack <pid> or jcmd <pid> Thread.print to capture thread state",
         "Look for threads in BLOCKED state",
-        "Check which monitors are already owned and which are being requested",
-        "Look for a wait cycle: Thread A holds Lock 1 and wants Lock 2, while Thread B holds Lock 2 and wants Lock 1",
-        "Correlate with recent code changes involving synchronization or locking",
+        "Read both sides of the cycle: which monitor each thread owns and which monitor it is waiting to acquire",
+        "Map stack frames back to the code paths that acquire locks in opposite order",
+        "Correlate with recent changes that added nested synchronization or new cross-resource workflows",
       ],
       expectedEvidence:
-        'Found one Java-level deadlock:\n=============================\n"transfer-thread":\n  waiting to lock monitor <monitor-address> (object <object-id>, a java.lang.Object),\n  which is held by "reconcile-thread"\n\n"reconcile-thread":\n  waiting to lock monitor <monitor-address> (object <object-id>, a java.lang.Object),\n  which is held by "transfer-thread"\n\nJava stack information for the threads listed above:\n===================================================\n"transfer-thread":\n        at ClassicMonitorDeadlockDemo.lambda$main$0(ClassicMonitorDeadlockDemo.java:11)\n        - waiting to lock <object-id> (a java.lang.Object)\n        - locked <object-id> (a java.lang.Object)\n"reconcile-thread":\n        at ClassicMonitorDeadlockDemo.lambda$main$1(ClassicMonitorDeadlockDemo.java:21)\n        - waiting to lock <object-id> (a java.lang.Object)\n        - locked <object-id> (a java.lang.Object)\n\nFound 1 deadlock.',
+        'Found one Java-level deadlock:\n=============================\n"transfer-thread":\n  waiting to lock monitor <monitor-address> (object <object-id>, a java.lang.Object),\n  which is held by "reconcile-thread"\n\n"reconcile-thread":\n  waiting to lock monitor <monitor-address> (object <object-id>, a java.lang.Object),\n  which is held by "transfer-thread"\n\nJava stack information for the threads listed above:\n===================================================\n"transfer-thread":\n        at ClassicMonitorDeadlockDemo.lambda$main$0(ClassicMonitorDeadlockDemo.java:...)\n        - waiting to lock <object-id> (a java.lang.Object)\n        - locked <object-id> (a java.lang.Object)\n"reconcile-thread":\n        at ClassicMonitorDeadlockDemo.lambda$main$1(ClassicMonitorDeadlockDemo.java:...)\n        - waiting to lock <object-id> (a java.lang.Object)\n        - locked <object-id> (a java.lang.Object)\n\nFound 1 deadlock.',
       expectedEvidenceLabel: "Expected diagnostic evidence",
       note:
-        "In a real service, repeated timeout symptoms plus a stable-but-stuck JVM are strong hints that a thread dump is worth taking.",
+        "A Java-level deadlock is usually stable: repeated thread dumps show the same cycle until the process is restarted.",
     },
     {
       id: "how-to-fix",
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Always acquire shared locks in the same global order",
-        "Reduce the scope of locking where possible",
-        "Avoid nested locking unless it is truly necessary",
-        "Consider redesigning shared mutable state to reduce lock coupling",
+        "Define one global lock order for shared resources and follow it everywhere",
+        "Document the lock hierarchy near the locks or the methods that acquire them",
+        "Keep nested synchronized blocks small and deliberate",
+        "Prefer one clear owner for a shared invariant when two locks protect one conceptual state transition",
+        "Do not treat bigger timeouts, restarts, or more request threads as fixes",
+        "Replacing synchronized with ReentrantLock does not fix inconsistent lock ordering by itself",
       ],
       code: fixedDeadlockCode,
       codeLabel: "ClassicMonitorDeadlockFixed.java",
       note:
-        "The key improvement is not the exact order itself, but keeping it consistent everywhere.",
+        "The fix is the consistent order, not the specific choice of accountLock before ledgerLock.",
     },
   ],
 };
@@ -1342,13 +1348,14 @@ const reentrantLockMissingFinally: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "One request takes an exception path after acquiring an explicit lock. Later requests wait forever.",
+        "A request fails after acquiring an explicit lock around account state. Later requests that need the same protected path stop making progress.",
       bullets: [
-        "A single failed call is followed by many stuck calls",
-        "The JVM stays alive but progress through that code path stops",
+        "One exception is followed by many stuck calls on the same code path",
+        "The JVM stays alive and health checks may still pass",
         "CPU is usually low because threads are parked, not spinning",
         "Logs show the original exception, then later calls hang at lock acquisition",
-        "This is a lock leak, not a circular monitor deadlock",
+        "Thread dumps show waiters parked under ReentrantLock or AbstractQueuedSynchronizer",
+        "This is a leaked explicit lock, not a circular Java monitor deadlock",
       ],
       callout:
         "ReentrantLock does not release itself when a method throws. Your code must release it.",
@@ -1408,9 +1415,10 @@ public class ReentrantLockLeakDemo {
         },
       ],
       bullets: [
-        "first-call acquires the lock and fails",
+        "first-call acquires the lock and throws before unlock()",
+        "first-call terminates, but the ReentrantLock remains held",
         "second-call prints that it is trying to acquire the lock",
-        "second-call remains waiting because the lock was never released",
+        "second-call remains WAITING because the lock was never released",
         "The process remains alive until you stop it",
       ],
       secondaryBulletsLabel: "What to look for",
@@ -1427,23 +1435,24 @@ public class ReentrantLockLeakDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "Explicit locks are not scoped like synchronized blocks. They stay held until unlock() runs.",
+        "Explicit locks are not scoped like synchronized blocks. A ReentrantLock stays held until unlock() is called.",
       bullets: [
-        "The first thread acquires the lock",
-        "An exception exits the method before unlock()",
-        "The ReentrantLock remains owned by the failed thread's hold record",
-        "Later threads park waiting for a lock that will never become available",
-        "This is indefinite blocking caused by a leaked lock",
+        "lock.lock() updates the lock's internal state and records an owner",
+        "An exception exits the method before unlock() runs",
+        "The lock's internal AQS state remains held even though the thread that acquired it has already failed",
+        "Later threads park in LockSupport while trying to acquire the lock",
+        "This is indefinite blocking caused by a leaked lock, not a circular wait",
+        "synchronized blocks avoid this specific footgun because the monitor is released when the block exits",
       ],
       callout:
-        "Every successful lock() must be paired with unlock() in a finally block.",
+        "Every successful lock() must reach unlock(), normally by entering try/finally immediately after acquiring the lock.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "A thread dump is useful here because blocked callers are parked in lock acquisition.",
+        "A thread dump shows the waiters. Logs and code review usually identify the earlier path that leaked the lock.",
       commands: [
         {
           label: "Commands",
@@ -1456,9 +1465,10 @@ public class ReentrantLockLeakDemo {
       ],
       bullets: [
         "Capture a dump while requests are stuck",
-        "Look for application threads parked under ReentrantLock or AbstractQueuedSynchronizer",
-        "Correlate that with the earlier exception path",
-        "Search code for lock.lock() calls that are not followed immediately by try/finally",
+        "Look for application threads parked under ReentrantLock, LockSupport, or AbstractQueuedSynchronizer",
+        "Check whether the owner thread is absent or already failed",
+        "Correlate the stuck period with earlier exception logs from the same protected path",
+        "Inspect code for lock.lock() not followed immediately by try/finally",
         "Remember that jstack may not report this as a deadlock",
       ],
       expectedEvidence:
@@ -1472,10 +1482,13 @@ public class ReentrantLockLeakDemo {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Put the body of the critical section inside try",
+        "Call lock() immediately before a try block",
+        "Put all critical-section work inside that try block",
         "Call unlock() in finally",
+        "Do not put any code that can throw or return between lock() and try; even logging belongs inside the try block",
         "Keep the critical section small",
-        "Avoid early returns between lock() and the try/finally structure",
+        "Use tryLock(timeout) only as damage control; it does not fix a leaked lock",
+        "Consider synchronized when you do not need ReentrantLock features such as timed, interruptible, or conditional acquisition",
       ],
       codeLabel: "ReentrantLockFinallyFixed.java",
       code: `import java.util.concurrent.locks.ReentrantLock;
@@ -1673,7 +1686,7 @@ public class ReadWriteLockUpgradeDemo {
         "Review the stack above that acquisition for an already-held read lock",
         "Search for readLock().lock() followed by writeLock().lock() in the same control path",
         "Check whether the code re-checks the cache condition after acquiring the write lock",
-        "Do not confuse this with a monitor deadlock; jstack may not report a Java-level deadlock",
+        "jstack can show the parked writer, but it may not print a Java-level deadlock section because ReentrantReadWriteLock waits through AQS/LockSupport, not intrinsic monitor ownership",
       ],
       expectedEvidence:
         "\"upgrade-thread\" #... WAITING (parking)\n  at jdk.internal.misc.Unsafe.park(Native Method)\n  at java.util.concurrent.locks.LockSupport.park(LockSupport.java:...)\n  at java.util.concurrent.locks.AbstractQueuedSynchronizer.acquire(AbstractQueuedSynchronizer.java:...)\n  at java.util.concurrent.locks.ReentrantReadWriteLock$WriteLock.lock(ReentrantReadWriteLock.java:...)",
@@ -1757,13 +1770,13 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
       title: "Code",
       kind: "code",
       code: `synchronized (lock) {
-    if (item == null) {
+    if (job == null) {
         lock.wait();
     }
 
-    String value = item;
-    item = null;
-    process(value);
+    String jobToProcess = job;
+    job = null;
+    process(jobToProcess);
 }`,
       highlightedLines: [2, 3, 6],
     },
@@ -1772,13 +1785,13 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A consumer waits for a condition and usually works, but occasionally wakes and proceeds when the condition is no longer true.",
+        "A custom worker handoff uses wait/notify to sleep until work is available. Under concurrent consumers, a thread wakes and proceeds even though another consumer already took the work.",
       bullets: [
-        "A consumer sees null or stale state after being notified",
-        "The failure is intermittent and sensitive to timing",
-        "notifyAll makes the bug easier to trigger when only one item is available",
+        "Failures happen mostly under bursts or multiple waiting consumers",
+        "A consumer sees null, empty, or stale state after wakeup",
+        "Logs show a notification before the failure, which makes the code look correct",
+        "notifyAll makes the bug easier to trigger when one item wakes many waiters",
         "Thread dumps may show waiters, but the real bug is the guarded-block protocol",
-        "The code looks almost right because it does call wait inside synchronized",
       ],
       callout:
         "wait() can return even when this thread should not proceed. Always re-check the condition.",
@@ -1787,13 +1800,16 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
       id: "run-locally",
       title: "Run Locally",
       kind: "lab",
-      badges: [{ label: "Mostly reproducible", tone: "warning" }],
+      badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "This demo uses two consumers and one item. notifyAll wakes both; only one can safely consume.",
+        "This demo waits until both consumers are parked, then publishes one job and calls notifyAll.",
       codeLabel: "WaitWithoutLoopDemo.java",
-      code: `public class WaitWithoutLoopDemo {
+      code: `import java.util.concurrent.CountDownLatch;
+
+public class WaitWithoutLoopDemo {
     private static final Object lock = new Object();
-    private static String item;
+    private static final CountDownLatch waiting = new CountDownLatch(2);
+    private static String job;
 
     public static void main(String[] args) throws Exception {
         Thread first = new Thread(WaitWithoutLoopDemo::takeBroken, "consumer-1");
@@ -1802,10 +1818,10 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
         first.start();
         second.start();
 
-        Thread.sleep(300);
+        waiting.await();
         synchronized (lock) {
-            item = "job";
-            System.out.println("producer publishes one item and notifyAll");
+            job = "job";
+            System.out.println("producer publishes one job and notifyAll");
             lock.notifyAll();
         }
 
@@ -1816,12 +1832,13 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
     private static void takeBroken() {
         try {
             synchronized (lock) {
-                if (item == null) {
+                if (job == null) {
+                    waiting.countDown();
                     lock.wait();
                 }
 
-                String value = item;
-                item = null;
+                String value = job;
+                job = null;
                 System.out.println(Thread.currentThread().getName()
                         + " consumed " + value.toUpperCase());
             }
@@ -1836,19 +1853,18 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
           commands: [
             "javac WaitWithoutLoopDemo.java",
             "java WaitWithoutLoopDemo",
-            "for i in {1..5}; do java WaitWithoutLoopDemo; done",
           ],
         },
       ],
       bullets: [
-        "Both consumers wait for item to become non-null",
-        "The producer publishes one item and calls notifyAll",
-        "One consumer consumes the item",
-        "The other consumer may continue without re-checking and then fail with NullPointerException",
+        "Both consumers wait for job to become non-null",
+        "The producer publishes one job and calls notifyAll",
+        "One consumer consumes the job",
+        "The other consumer continues without re-checking and then fails with NullPointerException",
       ],
       secondaryBulletsLabel: "Inspect hints",
       secondaryBullets: [
-        "Search for wait() guarded by if instead of while",
+        "Look for wait() guarded by if instead of while",
         "Review whether notifyAll can wake more threads than can actually proceed",
         "Remember that spurious wakeups are allowed, but ordinary competition for the condition is enough to require a loop",
       ],
@@ -1860,13 +1876,13 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
       title: "Explanation",
       kind: "text",
       content:
-        "A thread returning from wait() has reacquired the monitor, but that does not mean the condition is true.",
+        "A notification is not a promise that this thread can proceed. It only means the thread may wake up, reacquire the monitor, and check the shared state again.",
       bullets: [
         "notifyAll can wake multiple consumers for one available item",
-        "Another consumer can take the item before this consumer resumes",
-        "wait can also return for reasons other than the exact condition becoming true",
-        "The condition check and wait form a guarded block protocol",
-        "The guard must be a loop so the condition is checked every time the thread wakes",
+        "Another consumer can consume the item before this thread resumes",
+        "wait() is also allowed to return without the condition becoming true",
+        "The condition and wait form one guarded-block protocol",
+        "The guard must be while, not if",
       ],
       callout:
         "The correct shape is while (!condition) wait(); then consume the state.",
@@ -1876,7 +1892,7 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "This is mainly a protocol review bug. Thread dumps are secondary unless threads are stuck waiting forever.",
+        "This is mainly a code-review bug. Use runtime evidence to find the path, then inspect the condition protocol.",
       commands: [
         {
           label: "If stuck",
@@ -1884,14 +1900,14 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
         },
       ],
       bullets: [
-        "Find wait() calls and inspect the guard",
-        "Check whether the guard is a while loop around the exact condition needed to proceed",
+        "Look for wait() guarded by if instead of while",
+        "Check whether the condition tested before wait is exactly the condition needed to proceed",
         "Check whether notifyAll can wake more threads than there are resources",
-        "Look for consumers that assume one notification means one guaranteed item",
-        "If a production thread dump exists, use it to locate waiters, then review the code around the wait",
+        "Correlate null, empty, or stale-state failures with recent notifications",
+        "If a dump exists, use it to locate monitor waiters, then review the code around wait()",
       ],
       expectedEvidence:
-        "producer publishes one item and notifyAll\nconsumer-1 consumed JOB\nException in thread \"consumer-2\" java.lang.NullPointerException",
+        "producer publishes one job and notifyAll\nconsumer-* consumed JOB\nException in thread \"consumer-*\" java.lang.NullPointerException",
       expectedEvidenceLabel: "Typical output",
     },
     {
@@ -1900,14 +1916,19 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
       kind: "fix",
       bullets: [
         "Guard wait() with while, not if",
-        "Check the real condition needed to continue",
+        "Re-check the real condition after every wakeup",
         "Mutate the condition and notify while holding the same monitor",
+        "Keep slow processing outside the synchronized block when possible",
+        "Do not replace notifyAll with notify as a substitute for the condition loop",
         "Prefer BlockingQueue when the problem is producer/consumer handoff",
       ],
       codeLabel: "WaitWithLoopFixed.java",
-      code: `public class WaitWithLoopFixed {
+      code: `import java.util.concurrent.CountDownLatch;
+
+public class WaitWithLoopFixed {
     private static final Object lock = new Object();
-    private static String item;
+    private static final CountDownLatch waiting = new CountDownLatch(2);
+    private static String job;
 
     public static void main(String[] args) throws Exception {
         Thread first = new Thread(WaitWithLoopFixed::take, "consumer-1");
@@ -1916,7 +1937,7 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
         first.start();
         second.start();
 
-        Thread.sleep(300);
+        waiting.await();
         put("job-1");
         Thread.sleep(300);
         put("job-2");
@@ -1927,7 +1948,7 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
 
     private static void put(String value) {
         synchronized (lock) {
-            item = value;
+            job = value;
             lock.notifyAll();
         }
     }
@@ -1936,12 +1957,13 @@ const waitNotifyWithoutConditionLoop: ScenarioCardData = {
         try {
             String value;
             synchronized (lock) {
-                while (item == null) {
+                while (job == null) {
+                    waiting.countDown();
                     lock.wait();
                 }
 
-                value = item;
-                item = null;
+                value = job;
+                job = null;
             }
             System.out.println(Thread.currentThread().getName()
                     + " consumed " + value.toUpperCase());
