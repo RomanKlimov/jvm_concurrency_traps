@@ -2023,7 +2023,7 @@ const swallowedInterruptDuringShutdown: ScenarioCardData = {
                 Job job = jobs.take();
                 process(job);
             } catch (InterruptedException ignored) {
-                // Keep polling.
+                // Cancellation signal is lost; the loop waits again.
             }
         }
     }
@@ -2035,16 +2035,16 @@ const swallowedInterruptDuringShutdown: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A deployment, pod termination, or service shutdown sends cancellation, but one background worker keeps running.",
+        "A deployment or service shutdown interrupts a background worker, but the worker catches the signal and returns to its polling loop.",
       bullets: [
-        "Shutdown logs say cancellation was requested, but the JVM process stays alive",
-        "ExecutorService.awaitTermination returns false or the container hits its termination grace period",
-        "A worker thread keeps sleeping, polling, or waiting on a queue after shutdown starts",
-        "Adding more shutdown timeout only hides the problem",
-        "The bug appears only on stop/redeploy paths, not during normal request handling",
+        "Shutdown is requested, but the executor does not terminate",
+        "awaitTermination returns false or the process exceeds its shutdown budget",
+        "The worker logs an interrupt and then appears again in sleep(), wait(), or BlockingQueue.take()",
+        "CPU stays low because the worker is blocked again, not spinning",
+        "The issue appears during shutdown or redeploy, while normal processing looks healthy",
       ],
       callout:
-        "An interrupt is a cooperative cancellation signal. Swallowing it tells the worker to ignore shutdown.",
+        "Interrupt requests cooperative cancellation; it does not forcibly stop a thread. Swallowing the signal lets the task continue.",
     },
     {
       id: "run-locally",
@@ -2052,7 +2052,7 @@ const swallowedInterruptDuringShutdown: ScenarioCardData = {
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "shutdownNow interrupts the worker, but the worker catches the interrupt and immediately keeps going.",
+        "shutdownNow interrupts the sleeping worker. Thread.sleep throws InterruptedException and clears the interrupt status, but the catch block continues the loop and sleeps again.",
       codeLabel: "SwallowedInterruptShutdownDemo.java",
       code: `import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -2104,10 +2104,12 @@ public class SwallowedInterruptShutdownDemo {
         },
       ],
       bullets: [
-        "The worker starts and enters an interruptible wait",
-        "shutdownNow sends an interrupt to the worker thread",
-        "The worker catches InterruptedException but does not stop",
-        "awaitTermination reports false",
+        "The worker enters an interruptible sleep",
+        "shutdownNow interrupts the worker",
+        "Thread.sleep throws InterruptedException and clears the interrupt status",
+        "The catch block ignores the cancellation request",
+        "The worker starts another loop iteration and sleeps again",
+        "awaitTermination returns false",
         "The JVM remains alive until you stop the process",
       ],
       secondaryBulletsLabel: "What to look for",
@@ -2124,23 +2126,24 @@ public class SwallowedInterruptShutdownDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "InterruptedException is how many blocking Java APIs report that the current thread was asked to stop waiting.",
+        "Interrupt is a cooperative signal whose meaning is defined by the task's cancellation contract.",
       bullets: [
-        "shutdownNow tries to cancel running executor tasks by interrupting worker threads",
-        "Thread.sleep, BlockingQueue.take, wait, join, and many other blocking APIs respond by throwing InterruptedException",
-        "When InterruptedException is thrown, the interrupted status is cleared",
-        "If the catch block ignores the exception and continues the loop, the cancellation signal is lost",
-        "Cancellation in Java is cooperative: the task must decide to exit, restore the interrupt, or propagate the signal",
+        "shutdownNow attempts to interrupt actively executing executor tasks",
+        "sleep(), wait(), join(), and interruptible BlockingQueue operations can report interruption with InterruptedException",
+        "Throwing InterruptedException clears the thread's interrupted status",
+        "If the catch block continues without exiting, propagating, or restoring the signal, cancellation is lost",
+        "Restoring the status preserves the signal, but the task must still stop when interruption means cancellation",
+        "Not every blocking API is interruptible, so some resources require their own cancellation mechanism",
       ],
       callout:
-        "Catching InterruptedException is a cancellation decision, not just an error-handling detail.",
+        "Catching InterruptedException is a cancellation decision, not ordinary error handling.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "Start from shutdown evidence, then inspect interrupt handling in the worker path.",
+        "Start with the shutdown timeline, then trace the cancellation signal into the worker.",
       commands: [
         {
           label: "If still running",
@@ -2148,17 +2151,18 @@ public class SwallowedInterruptShutdownDemo {
         },
       ],
       bullets: [
-        "Confirm that shutdownNow, Future.cancel(true), or Thread.interrupt was actually called",
-        "Check whether awaitTermination timed out or the process stayed alive past its shutdown budget",
-        "Capture a thread dump after cancellation and find workers still waiting or sleeping",
-        "Search for catch blocks that swallow InterruptedException or continue the loop unconditionally",
-        "Remember that logging the exception is not enough if the task then keeps running",
+        "Confirm that lifecycle code called shutdownNow(), Future.cancel(true), or Thread.interrupt()",
+        "Check whether awaitTermination exceeded the shutdown budget",
+        "Correlate the interrupt or shutdown log with a worker that later returns to sleep(), wait(), or queue polling",
+        "Inspect catch blocks that log or ignore InterruptedException and continue looping",
+        "Remember that InterruptedException clears the status, so a later thread dump may show an ordinary waiting thread rather than evidence of the earlier interrupt",
+        "Verify whether the blocking operation actually supports interruption",
       ],
       expectedEvidence:
         "shutdownNow sends interrupt\npoller swallowed interrupt and keeps running\nterminated = false\nBug reproduced. Use Ctrl+C to stop the process.",
       expectedEvidenceLabel: "Typical output",
       note:
-        "A thread dump proves the worker is still alive. The bug itself is usually in the catch block that loses the interrupt signal.",
+        "A thread dump shows that the worker is still alive, but logs and code review are needed to prove that an earlier interrupt was swallowed.",
     },
     {
       id: "how-to-fix",
@@ -2166,10 +2170,12 @@ public class SwallowedInterruptShutdownDemo {
       kind: "fix",
       bullets: [
         "Exit the task when interruption means cancellation",
-        "Restore the interrupted status with Thread.currentThread().interrupt() before returning or breaking out",
-        "Propagate InterruptedException from methods that can let callers decide",
-        "Do not continue a polling loop after interruption unless the code has a very explicit reason",
-        "Use bounded awaitTermination timeouts so shutdown failures are visible",
+        "Propagate InterruptedException when the caller can decide how to handle cancellation",
+        "When propagation is impossible, restore the status with Thread.currentThread().interrupt()",
+        "Do not restore the status and then continue an unconditional polling loop",
+        "Treat continuing after interruption as an explicit, documented policy",
+        "Keep awaitTermination bounded so failed shutdown remains observable",
+        "Use the cancellation mechanism appropriate for blocking operations that do not respond to interrupt",
       ],
       codeLabel: "InterruptAwareShutdownFixed.java",
       code: `import java.util.concurrent.ExecutorService;
@@ -2190,6 +2196,7 @@ public class InterruptAwareShutdownFixed {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 System.out.println("poller observed interrupt and stops");
+                return;
             }
         });
 
