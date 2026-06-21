@@ -2232,7 +2232,7 @@ const countDownLatchNeverReachesZero: ScenarioCardData = {
       id: "code",
       title: "Code",
       kind: "code",
-      code: `CountDownLatch ready = new CountDownLatch(3);
+      code: `CountDownLatch done = new CountDownLatch(3);
 
 for (Task task : tasks) {
     executor.submit(() -> {
@@ -2240,11 +2240,11 @@ for (Task task : tasks) {
             return;
         }
         task.prepare();
-        ready.countDown();
+        done.countDown();
     });
 }
 
-ready.await();`,
+done.await();`,
       highlightedLines: [5, 6, 9, 13],
     },
     {
@@ -2252,16 +2252,16 @@ ready.await();`,
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "An orchestrator waits for N workers, but one worker exits on an error path before signaling completion.",
+        "A startup or batch coordinator launches several workers and waits for all participants before moving to the next phase. One worker fails or returns before signaling completion.",
       bullets: [
-        "Some worker logs show successful completion",
-        "The coordinator remains stuck in await",
-        "No worker may be actively doing work anymore",
-        "The process stays alive with one thread waiting",
-        "Adding more logging shows partial progress but never the final transition",
+        "Some initialization or partition-complete logs appear",
+        "The coordinator never marks the service ready or completes the batch phase",
+        "Worker threads may already be gone while the coordinator remains in await()",
+        "CPU stays low because the coordinator is parked",
+        "Restart may change which worker fails, but does not fix the accounting protocol",
       ],
       callout:
-        "A CountDownLatch cannot infer that a worker failed or returned early. It only observes countDown calls.",
+        "A CountDownLatch tracks anonymous signals. It does not know which worker owns a count or whether that worker succeeded.",
     },
     {
       id: "run-locally",
@@ -2269,13 +2269,14 @@ ready.await();`,
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "Worker 2 throws before countDown. The main thread waits forever.",
+        "Worker 2 throws before countDown. After all worker threads terminate, the latch still has one missing signal.",
       codeLabel: "CountDownLatchStuckDemo.java",
       code: `import java.util.concurrent.CountDownLatch;
 
 public class CountDownLatchStuckDemo {
     public static void main(String[] args) throws Exception {
         CountDownLatch done = new CountDownLatch(3);
+        Thread[] workers = new Thread[3];
 
         for (int i = 1; i <= 3; i++) {
             final int workerId = i;
@@ -2288,9 +2289,15 @@ public class CountDownLatchStuckDemo {
                 System.out.println("worker " + workerId + " done");
                 done.countDown();
             }, "worker-" + i);
+            workers[i - 1] = worker;
             worker.start();
         }
 
+        for (Thread worker : workers) {
+            worker.join();
+        }
+
+        System.out.println("remaining count = " + done.getCount());
         System.out.println("main waiting for all workers");
         done.await();
         System.out.println("all workers done");
@@ -2320,6 +2327,7 @@ public class CountDownLatchStuckDemo {
       bullets: [
         "worker 1 and worker 3 finish",
         "worker 2 throws before countDown",
+        "The remaining latch count is 1 after all workers terminate",
         "main remains in await",
         "The final all workers done line is never printed",
       ],
@@ -2337,23 +2345,24 @@ public class CountDownLatchStuckDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The latch count starts at three and only reaches one because one worker never signals.",
+        "CountDownLatch tracks a fixed number of anonymous signals. It does not know which worker owns each count or whether that worker succeeded.",
       bullets: [
-        "await blocks until the count reaches zero",
-        "countDown is the only operation that reduces the count",
-        "If a worker throws or returns before countDown, the coordinator has no way to proceed",
-        "CountDownLatch is one-shot; the missing signal cannot be recovered by another await call",
-        "Timeouts can limit damage, but they do not fix the missing signal protocol",
+        "The latch starts with one count per expected participant",
+        "Two workers call countDown(), reducing the demo count from three to one",
+        "The failed worker exits without signaling",
+        "An untimed await cannot complete while the count remains above zero",
+        "Calling await again does not repair or reset the one-shot latch",
+        "Putting countDown() in finally is correct when the latch represents terminal worker states, not successful results",
       ],
       callout:
-        "If a worker owns one latch count, countDown belongs in finally.",
+        "Define what one count means: successful completion or reaching a terminal state. CountDownLatch cannot represent both by itself.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "Thread dumps and logs are both useful because await leaves a clear stack shape.",
+        "Use the thread dump to find the waiting coordinator, then reconcile the expected participant count with actual task lifecycle events.",
       commands: [
         {
           label: "Commands",
@@ -2361,11 +2370,12 @@ public class CountDownLatchStuckDemo {
         },
       ],
       bullets: [
-        "Look for the coordinator blocked in CountDownLatch.await",
-        "Review worker logs to see which workers finished and which failed",
-        "Search for countDown calls that are not in finally",
-        "Check early return paths, validation failures, and exception handlers",
-        "Consider adding an await timeout in production to surface the problem instead of hanging forever",
+        "Find the coordinator parked in CountDownLatch.await()",
+        "Log or inspect the remaining count with getCount()",
+        "Compare the initial count with tasks successfully submitted",
+        "Check exception, early-return, rejection, and cancellation-before-start paths",
+        "Identify workers that started but never reached a terminal path",
+        "Remember that the dump shows the waiter, not which anonymous signal is missing",
       ],
       expectedEvidence:
         "\"main\" #... WAITING (parking)\n  at jdk.internal.misc.Unsafe.park(Native Method)\n  at java.util.concurrent.locks.LockSupport.park(LockSupport.java:...)\n  at java.util.concurrent.locks.AbstractQueuedSynchronizer.acquireSharedInterruptibly(AbstractQueuedSynchronizer.java:...)\n  at java.util.concurrent.CountDownLatch.await(CountDownLatch.java:...)",
@@ -2376,10 +2386,12 @@ public class CountDownLatchStuckDemo {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Call countDown in finally for every worker that owns a count",
-        "Log or propagate worker failures separately from latch signaling",
-        "Use await with a timeout when indefinite waiting would be dangerous",
-        "Prefer structured executor APIs when you need result and failure aggregation",
+        "Put countDown() in finally when each started worker owns one terminal-state signal",
+        "Report worker success or failure through a separate result channel",
+        "Handle rejected or cancelled-before-start tasks because their worker finally block never runs",
+        "Use timed await when indefinite blocking would violate the operational budget",
+        "Treat timeout as workflow failure, not as successful completion",
+        "Prefer futures or completion-oriented executor APIs when results and failures must be aggregated",
       ],
       codeLabel: "CountDownLatchFinallyFixed.java",
       code: `import java.util.concurrent.CountDownLatch;
