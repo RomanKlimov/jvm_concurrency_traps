@@ -2717,27 +2717,28 @@ const fixedThreadPoolStarvation: ScenarioCardData = {
       kind: "code",
       code: `ExecutorService pool = Executors.newFixedThreadPool(2);
 
-pool.submit(() -> {
-    Future<Result> child = pool.submit(() -> loadChild());
-    return child.get();
-});`,
-      highlightedLines: [1, 4, 5],
+for (int i = 0; i < 2; i++) {
+    pool.submit(() -> {
+        Future<Result> child = pool.submit(() -> loadChild());
+        return child.get();
+    });
+}`,
+      highlightedLines: [1, 3, 5, 6],
     },
     {
       id: "prod-symptoms",
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "Tasks running in a fixed pool submit more tasks to the same pool and block waiting for them.",
+        "A service uses a fixed thread pool for request or batch work. Under load, some requests stop finishing even though the JVM stays up.",
       bullets: [
-        "The service is alive but a batch or request path stops progressing",
-        "Queue depth grows while active worker count stays at the pool size",
-        "CPU is low or moderate because workers are waiting, not computing",
-        "Adding more threads appears to help until enough parent tasks fill the larger pool",
-        "This is starvation, not a monitor cycle",
+        "Active worker count stays at the configured pool size",
+        "Executor queue depth grows and does not drain",
+        "Completed-task count stops increasing",
+        "CPU remains low because workers are waiting",
+        "Request latency rises until upstream timeouts fire",
+        "Increasing the pool size helps temporarily, but the failure returns at higher concurrency",
       ],
-      callout:
-        "All workers are waiting for child work that is queued behind those same waiting workers.",
     },
     {
       id: "run-locally",
@@ -2745,10 +2746,11 @@ pool.submit(() -> {
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "Two parent tasks occupy both workers. Their child tasks are queued but cannot start.",
+        "A barrier ensures both parent tasks occupy the two workers before either submits child work.",
       codeLabel: "FixedPoolStarvationDemo.java",
       code: `import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -2757,11 +2759,15 @@ public class FixedPoolStarvationDemo {
     public static void main(String[] args) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(2);
         List<Future<String>> parents = new ArrayList<>();
+        CountDownLatch parentsStarted = new CountDownLatch(2);
 
         for (int i = 1; i <= 2; i++) {
             final int id = i;
             parents.add(pool.submit(() -> {
                 System.out.println("parent " + id + " running");
+                parentsStarted.countDown();
+                parentsStarted.await();
+
                 Future<String> child = pool.submit(() -> {
                     System.out.println("child " + id + " running");
                     return "child-" + id;
@@ -2810,23 +2816,24 @@ public class FixedPoolStarvationDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The pool is saturated by tasks that synchronously wait for more work submitted to the same saturated pool.",
+        "This is a thread-starvation deadlock. Every worker is occupied by a parent task waiting for child work queued to the same executor.",
       bullets: [
-        "A fixed pool has a bounded number of workers",
-        "Parent tasks occupy every worker",
-        "Child tasks are queued behind the parent tasks",
-        "Parents cannot complete until children run",
-        "Children cannot run until a worker is free",
+        "The fixed pool has a bounded number of workers",
+        "Parent tasks consume all available workers",
+        "Each parent submits a child task to the same pool",
+        "Child tasks remain queued because no worker is free",
+        "Parents cannot complete until their children run",
+        "The JVM does not report a Java-level deadlock because there is no monitor ownership cycle",
       ],
       callout:
-        "Starvation can look like deadlock even when there is no explicit lock cycle.",
+        "Available CPU does not imply available executor capacity. Blocked tasks still occupy workers.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "Thread dumps and executor metrics are strong evidence for this pattern.",
+        "Combine thread dumps with executor metrics and task-dependency review.",
       commands: [
         {
           label: "Commands",
@@ -2834,11 +2841,12 @@ public class FixedPoolStarvationDemo {
         },
       ],
       bullets: [
-        "Look for every worker in the same pool blocked in Future.get",
-        "Check whether the blocked task submitted more work to that same pool",
-        "Inspect executor queue size and active thread count if metrics are available",
-        "Search for nested submit(...).get(), invokeAll, or blocking joins inside pool tasks",
-        "Differentiate this from CPU saturation; low CPU plus full pool is a common signal",
+        "Look for most or all pool workers waiting in Future.get(), join(), or invokeAll()",
+        "Confirm that those tasks submitted dependent work to the same executor",
+        "Check active count, maximum pool size, queue depth, and completed-task count",
+        "Correlate parent-start logs with child tasks that were submitted but never started",
+        "Remember that a thread dump shows blocked workers but not the queued task graph",
+        "Distinguish this from CPU saturation: the pool is full while CPU remains available",
       ],
       expectedEvidence:
         "\"pool-1-thread-1\" #... WAITING (parking)\n  at java.util.concurrent.FutureTask.get(FutureTask.java:...)\n  at FixedPoolStarvationDemo.lambda$main$1(FixedPoolStarvationDemo.java:...)\n\n\"pool-1-thread-2\" #... WAITING (parking)\n  at java.util.concurrent.FutureTask.get(FutureTask.java:...)",
@@ -2849,42 +2857,47 @@ public class FixedPoolStarvationDemo {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Avoid blocking inside pool tasks on work submitted to the same fixed pool",
-        "Use separate executors when parent and child work must block independently",
-        "Prefer asynchronous composition when possible",
-        "Set timeouts on waits that cross executor boundaries",
+        "Do not block a pool task on dependent work submitted to the same bounded pool",
+        "Execute child work directly when it belongs to the same unit of work",
+        "Prefer asynchronous composition that releases the worker while dependencies are pending",
+        "Wait for final results from an external coordinator, not from a worker needed to run those results",
+        "Use separate executors only for independent workloads with explicitly planned capacity",
+        "Use timeout as damage containment, not as a fix for the dependency cycle",
+        "Do not rely on a larger pool or unbounded queue to fix starvation",
       ],
       codeLabel: "FixedPoolStarvationFixed.java",
       code: `import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 
 public class FixedPoolStarvationFixed {
-    public static void main(String[] args) throws Exception {
-        ExecutorService parentPool = Executors.newFixedThreadPool(2);
-        ExecutorService childPool = Executors.newFixedThreadPool(2);
-        List<Future<String>> parents = new ArrayList<>();
+    public static void main(String[] args) {
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        List<CompletableFuture<String>> results = new ArrayList<>();
 
         for (int i = 1; i <= 2; i++) {
             final int id = i;
-            parents.add(parentPool.submit(() -> {
-                Future<String> child = childPool.submit(() -> "child-" + id);
-                return "parent " + id + " got " + child.get();
-            }));
+            results.add(CompletableFuture
+                    .supplyAsync(() -> loadChild(id), pool)
+                    .thenApply(child -> "parent " + id + " got " + child));
         }
 
-        for (Future<String> parent : parents) {
-            System.out.println(parent.get());
+        for (CompletableFuture<String> result : results) {
+            System.out.println(result.join());
         }
 
-        parentPool.shutdown();
-        childPool.shutdown();
+        pool.shutdown();
+    }
+
+    private static String loadChild(int id) {
+        System.out.println("child " + id + " running");
+        return "child-" + id;
     }
 }`,
       note:
-        "Splitting executors is not the only solution, but it removes the self-starvation cycle in this minimal example.",
+        "The coordinator thread waits for final results. Pool workers run child work and continuations without blocking on queued work from the same pool.",
     },
   ],
 };
@@ -2903,10 +2916,10 @@ const singleThreadExecutorSelfDeadlock: ScenarioCardData = {
       id: "code",
       title: "Code",
       kind: "code",
-      code: `ExecutorService executor = Executors.newSingleThreadExecutor();
+      code: `ExecutorService orderedExecutor = Executors.newSingleThreadExecutor();
 
-executor.submit(() -> {
-    Future<String> child = executor.submit(() -> "child");
+orderedExecutor.submit(() -> {
+    Future<String> child = orderedExecutor.submit(() -> "child");
     return child.get();
 });`,
       highlightedLines: [1, 4, 5],
@@ -2916,16 +2929,16 @@ executor.submit(() -> {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A task scheduled on a single-thread executor submits another task to that same executor and waits for it.",
+        "An ordered worker handles one partition, tenant, account, or event stream. One task queues follow-up work to the same worker and then waits for it.",
       bullets: [
-        "One task never completes",
-        "No exception is thrown",
-        "The single worker is alive but blocked",
-        "The child task stays queued forever",
-        "The queue never drains because the only worker is waiting",
+        "One partition or ordered stream stops making progress",
+        "Later work for the same executor stays queued",
+        "The JVM stays alive and no exception is thrown",
+        "The single worker is WAITING in Future.get or CompletableFuture.join",
+        "Queue age grows while completed-task count stays flat",
       ],
       callout:
-        "A single-thread executor guarantees ordering. Blocking on later work from the current task breaks that ordering.",
+        "The ordering guarantee is the trap: later work cannot run until the current task returns.",
     },
     {
       id: "run-locally",
@@ -2933,7 +2946,7 @@ executor.submit(() -> {
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "The only executor thread waits for work that can only run on that same thread.",
+        "The only executor thread waits for work that can only run after the current task finishes.",
       codeLabel: "SingleThreadExecutorSelfDeadlockDemo.java",
       code: `import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -2941,11 +2954,11 @@ import java.util.concurrent.Future;
 
 public class SingleThreadExecutorSelfDeadlockDemo {
     public static void main(String[] args) throws Exception {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
+        ExecutorService orderedExecutor = Executors.newSingleThreadExecutor();
 
-        Future<String> parent = executor.submit(() -> {
+        Future<String> parent = orderedExecutor.submit(() -> {
             System.out.println("parent running on single worker");
-            Future<String> child = executor.submit(() -> {
+            Future<String> child = orderedExecutor.submit(() -> {
                 System.out.println("child running");
                 return "child result";
             });
@@ -2971,10 +2984,10 @@ public class SingleThreadExecutorSelfDeadlockDemo {
         },
       ],
       bullets: [
-        "parent starts on the only worker",
-        "parent submits child",
-        "parent blocks on child.get",
-        "child never runs because the only worker is occupied",
+        "parent starts on the only ordered worker",
+        "parent submits child behind itself",
+        "parent blocks on child.get before returning the worker",
+        "child never runs because it is queued after the blocked parent",
       ],
       secondaryBulletsLabel: "What to look for",
       secondaryBullets: [
@@ -2990,16 +3003,16 @@ public class SingleThreadExecutorSelfDeadlockDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The executor has exactly one worker, and that worker is blocked waiting for a later queued task.",
+        "The executor has exactly one worker. That worker is blocked waiting for a task that is queued behind the current task.",
       bullets: [
         "Single-thread executors run tasks one at a time",
         "The parent task must finish before the child can start",
         "The parent does not finish because it waits for the child",
         "The child cannot start because the parent is still occupying the worker",
-        "This is a self-deadlock through executor ordering",
+        "This is an executor-ordering self-deadlock, not a monitor deadlock",
       ],
       callout:
-        "Never wait inside a single-thread executor task for another task queued to the same executor.",
+        "Do not block inside an ordered executor task on later work queued to that same ordered executor.",
     },
     {
       id: "how-to-diagnose",
@@ -3014,11 +3027,12 @@ public class SingleThreadExecutorSelfDeadlockDemo {
         },
       ],
       bullets: [
-        "Identify the executor's single worker thread",
+        "Identify the executor's single worker thread or ordered partition worker",
         "Look for it waiting in FutureTask.get or CompletableFuture.join",
-        "Inspect the stack to see whether the task submitted more work to the same executor",
-        "Check queue length if executor metrics are exposed",
+        "Inspect whether that task submitted more work to the same executor before waiting",
+        "Check queue length, queue age, and completed-task count if executor metrics are exposed",
         "Search for nested submit/get patterns in code using newSingleThreadExecutor",
+        "Remember that a thread dump will not show the queued child task unless the executor exposes queue details",
       ],
       expectedEvidence:
         "\"pool-1-thread-1\" #... WAITING (parking)\n  at java.util.concurrent.FutureTask.get(FutureTask.java:...)\n  at SingleThreadExecutorSelfDeadlockDemo.lambda$main$1(SingleThreadExecutorSelfDeadlockDemo.java:...)",
@@ -3030,8 +3044,10 @@ public class SingleThreadExecutorSelfDeadlockDemo {
       kind: "fix",
       bullets: [
         "Do the child work directly when it must run in the same serialized context",
-        "Use callbacks or composition instead of blocking waits",
+        "Use callbacks or composition from outside the ordered worker instead of blocking inside it",
         "Use a separate executor only when the child work is independent and safe to run elsewhere",
+        "Do not switch to a larger pool if single-thread ordering is part of the correctness contract",
+        "Use timeouts only to limit damage; they do not remove the dependency cycle",
         "Keep single-thread executors for sequencing, not nested blocking orchestration",
       ],
       codeLabel: "SingleThreadExecutorFixed.java",
@@ -3041,16 +3057,16 @@ import java.util.concurrent.Future;
 
 public class SingleThreadExecutorFixed {
     public static void main(String[] args) throws Exception {
-        ExecutorService executor = Executors.newSingleThreadExecutor();
+        ExecutorService orderedExecutor = Executors.newSingleThreadExecutor();
 
-        Future<String> parent = executor.submit(() -> {
+        Future<String> parent = orderedExecutor.submit(() -> {
             System.out.println("parent running on single worker");
             String child = childWork();
             return "parent got " + child;
         });
 
         System.out.println(parent.get());
-        executor.shutdown();
+        orderedExecutor.shutdown();
     }
 
     private static String childWork() {
@@ -3091,16 +3107,16 @@ const blockingParallelStream: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A parallel stream wraps blocking I/O-like work and does not deliver the expected speedup.",
+        "A request path uses parallelStream for many HTTP, database, filesystem, or rate-limited calls. Under load, the work finishes in slow waves instead of smooth parallel progress.",
       bullets: [
-        "Latency comes in waves rather than improving smoothly",
-        "ForkJoin common-pool workers spend time sleeping or blocked on I/O",
-        "Other code using parallel streams may slow down because the common pool is occupied",
+        "Latency arrives in batches tied to common-pool parallelism",
+        "ForkJoin common-pool workers spend time waiting on external work",
+        "Unrelated code using parallel streams slows down during the same window",
         "CPU is not maxed because the workers are waiting on external work",
-        "Increasing input size causes surprising tail latency spikes",
+        "Increasing input size produces tail-latency spikes rather than proportional speedup",
       ],
       callout:
-        "parallelStream is designed for CPU-ish fork/join work, not unbounded blocking I/O.",
+        "parallelStream is a poor fit for unbounded blocking work on the shared common pool.",
     },
     {
       id: "run-locally",
@@ -3180,23 +3196,23 @@ public class BlockingParallelStreamDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "ForkJoinPool is optimized for tasks that split CPU work and keep workers available for stealing.",
+        "ForkJoinPool works best when tasks split CPU work and keep workers available for stealing.",
       bullets: [
         "Blocking calls occupy workers without using CPU",
         "The common pool has limited parallelism",
         "Other parallel streams share that same common pool by default",
         "Blocking inside the pool can reduce effective parallelism for unrelated work",
-        "The issue is workload mismatch, not incorrect results",
+        "The issue is workload mismatch and shared-capacity exhaustion, not incorrect results",
       ],
       callout:
-        "Use a dedicated executor sized for blocking work instead of borrowing the common ForkJoinPool.",
+        "Use explicit concurrency control for blocking work instead of borrowing the shared common pool.",
     },
     {
       id: "how-to-diagnose",
       title: "How to Diagnose",
       kind: "diagnostics",
       content:
-        "Measure elapsed time and inspect thread states while the work is in progress.",
+        "Measure elapsed time, common-pool occupancy, and downstream wait time while the work is in progress.",
       commands: [
         {
           label: "Commands",
@@ -3212,6 +3228,7 @@ public class BlockingParallelStreamDemo {
         "Check whether the mapped function performs I/O, sleeps, waits on futures, or takes locks",
         "Compare elapsed time with expected external-call latency and common-pool parallelism",
         "Look for unrelated parallel streams slowing down during the same window",
+        "Correlate with downstream client metrics such as connection-pool waits, timeouts, and rate limits",
         "Use load tests because a single local run may not reveal shared common-pool interference",
       ],
       expectedEvidence:
@@ -3225,10 +3242,11 @@ public class BlockingParallelStreamDemo {
       title: "How to Fix",
       kind: "fix",
       bullets: [
-        "Use a dedicated ExecutorService for blocking work",
-        "Size that executor based on expected blocking latency and downstream limits",
-        "Keep parallelStream for bounded CPU work",
-        "Apply timeouts and backpressure around real external calls",
+        "Use a dedicated ExecutorService, async client, or explicit bulkhead for blocking work",
+        "Size concurrency from expected blocking latency and downstream capacity, not CPU count alone",
+        "Keep parallelStream for bounded CPU work with small, non-blocking operations",
+        "Apply timeouts, cancellation, and backpressure around real external calls",
+        "Do not globally tune ForkJoinPool.common.parallelism as a local fix for one blocking path",
       ],
       codeLabel: "BlockingWorkDedicatedExecutorFixed.java",
       code: `import java.util.ArrayList;
@@ -3278,7 +3296,7 @@ public class BlockingWorkDedicatedExecutorFixed {
     }
 }`,
       note:
-        "A dedicated pool makes the blocking nature explicit and avoids occupying the shared common pool.",
+        "A dedicated pool makes blocking capacity explicit. In production, pair it with queue limits and downstream protection.",
     },
   ],
 };
@@ -3311,16 +3329,16 @@ const blockingIoInsideSynchronized: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "The code is functionally correct, but a slow dependency is called while holding a monitor.",
+        "A request path updates small shared state, but it also calls logging, audit, database, filesystem, or HTTP code while holding a monitor.",
       bullets: [
         "Latency rises sharply under concurrency",
         "Many request threads are BLOCKED on the same monitor",
         "Throughput becomes roughly serialized by the slow call",
-        "CPU may be low because threads are waiting for the lock or slow dependency",
+        "CPU may be low because threads are waiting for the monitor or slow dependency",
         "The service appears stable but cannot keep up",
       ],
       callout:
-        "The lock protects more than shared state; it also protects a slow wait that does not need the lock.",
+        "The monitor protects more than shared state; it also wraps a slow wait that does not need mutual exclusion.",
     },
     {
       id: "run-locally",
@@ -3408,10 +3426,10 @@ public class BlockingInsideSynchronizedDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The synchronized method protects the shared counter, but it also holds the lock during slow work.",
+        "The synchronized method protects the shared counter, but it also holds the monitor during slow work.",
       bullets: [
         "Only one caller can enter the synchronized method at a time",
-        "The thread inside the method sleeps while still owning the monitor",
+        "The thread inside the method waits on the slow dependency while still owning the monitor",
         "All other callers block even though the slow operation does not need the shared state",
         "Correctness is preserved, but concurrency is destroyed",
         "This is an inflated critical section",
@@ -3435,6 +3453,7 @@ public class BlockingInsideSynchronizedDemo {
         "Capture a dump while latency is high",
         "Look for many request threads in BLOCKED state on the same monitor",
         "Find the owner thread and inspect what it is doing while holding the monitor",
+        "Correlate lock contention with slow dependency metrics, such as audit sink or database latency",
         "Measure elapsed time under increasing thread counts",
         "Review synchronized methods that call network, database, filesystem, logging, or sleep-like operations",
       ],
@@ -3449,7 +3468,9 @@ public class BlockingInsideSynchronizedDemo {
       bullets: [
         "Move slow or blocking work outside the synchronized region when it does not need protected state",
         "Keep only the shared-state mutation inside the lock",
-        "Consider immutable snapshots for data needed by the slow call",
+        "Take an immutable snapshot under the lock if the slow call needs protected data",
+        "Do not split a lock scope if the check, slow operation, and mutation are one correctness invariant",
+        "Use a queue or dedicated writer when the slow side effect must be serialized separately",
         "Measure after the change because correctness bugs can hide in lock-scope refactors",
       ],
       codeLabel: "BlockingOutsideSynchronizedFixed.java",
@@ -3540,12 +3561,12 @@ const oneBigLockSharedMap: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "A shared map is protected by one global lock, so independent keys still serialize through one hotspot.",
+        "A shared cache, stats map, or per-tenant registry is protected by one global lock. Independent keys still wait behind the same hotspot.",
       bullets: [
         "The code is correct but does not scale with more threads",
         "Throughput plateaus early as concurrency rises",
         "Thread dumps show many callers blocked on the same map lock",
-        "Hot endpoints spend time waiting even when they touch different keys",
+        "Requests for different keys or tenants wait behind each other",
         "The bottleneck appears as contention, not wrong data",
       ],
       callout:
@@ -3648,13 +3669,13 @@ public class OneBigLockMapDemo {
       title: "Explanation",
       kind: "text",
       content:
-        "The global lock protects the map, but it also serializes every key and every operation.",
+        "The global lock protects the map, but it also forces unrelated keys to wait behind each other.",
       bullets: [
         "Workers touching different keys still wait on one monitor",
         "The lock becomes a scalability boundary",
         "The map may be correct while the application is slow",
         "A synchronized wrapper has the same coarse-grained shape for compound operations",
-        "Concurrent collections reduce unnecessary serialization for common access patterns",
+        "Concurrent collections reduce unnecessary waiting for common independent-key access patterns",
       ],
       callout:
         "Correct locking can still be too coarse for the workload.",
@@ -3677,6 +3698,7 @@ public class OneBigLockMapDemo {
         "Inspect whether different keys or tenants still share one lock",
         "Search for synchronizedMap, synchronized blocks around HashMap, or one lock guarding a broad cache",
         "Check whether compound operations need atomicity per key or across the whole map",
+        "Profile the critical section; expensive work inside the map lock can dominate the update itself",
       ],
       expectedEvidence:
         "\"pool-1-thread-4\" #... BLOCKED (on object monitor)\n  at OneBigLockMapDemo.lambda$main$0(OneBigLockMapDemo.java:...)\n  - waiting to lock <...> (a java.lang.Object)",
@@ -3690,7 +3712,9 @@ public class OneBigLockMapDemo {
         "Use ConcurrentHashMap for independent key-level updates",
         "Use atomic map methods such as merge or compute when they match the operation",
         "Avoid placing unrelated work under one global map lock",
+        "Keep compute and merge functions small because they still coordinate updates for affected keys",
         "Use finer-grained locks only when ConcurrentHashMap does not fit the invariant",
+        "Keep a global lock only for invariants that truly span the whole map",
       ],
       codeLabel: "ConcurrentHashMapFixed.java",
       code: `import java.util.ArrayList;
@@ -3699,7 +3723,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class ConcurrentHashMapFixed {
     private static final int THREADS = 8;
@@ -3707,32 +3730,34 @@ public class ConcurrentHashMapFixed {
 
     private static final ConcurrentHashMap<Integer, Integer> counts =
             new ConcurrentHashMap<>();
-    private static final AtomicLong blackhole = new AtomicLong();
 
     public static void main(String[] args) throws Exception {
         ExecutorService pool = Executors.newFixedThreadPool(THREADS);
-        List<Future<?>> futures = new ArrayList<>();
+        List<Future<Long>> futures = new ArrayList<>();
         long start = System.nanoTime();
 
         for (int t = 0; t < THREADS; t++) {
             final int worker = t;
             futures.add(pool.submit(() -> {
+                long checksum = 0;
                 for (int i = 0; i < OPERATIONS_PER_THREAD; i++) {
                     int key = (worker * OPERATIONS_PER_THREAD + i) % 1_024;
                     counts.merge(key, 1, Integer::sum);
-                    blackhole.addAndGet(busyWork(key));
+                    checksum ^= busyWork(key);
                 }
+                return checksum;
             }));
         }
 
-        for (Future<?> future : futures) {
-            future.get();
+        long checksum = 0;
+        for (Future<Long> future : futures) {
+            checksum ^= future.get();
         }
 
         long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
         System.out.println("keys = " + counts.size());
         System.out.println("elapsed ms = " + elapsedMillis);
-        System.out.println("blackhole = " + blackhole.get());
+        System.out.println("checksum = " + checksum);
         pool.shutdown();
     }
 
@@ -3786,16 +3811,16 @@ const hotCounterUnderContention: ScenarioCardData = {
       title: "Prod Symptoms",
       kind: "text",
       content:
-        "The counter is correct, but it becomes one of the hottest shared locations in the service.",
+        "A high-volume telemetry counter is correct, but the counter update becomes one of the hottest shared locations in the service.",
       bullets: [
         "The final count is right",
         "Throughput drops as thread count rises",
         "Many threads spend time waiting to update one counter",
-        "The issue appears in metrics, rate limiters, or request accounting paths",
+        "The issue appears in metrics, request accounting, or per-endpoint telemetry paths",
         "Thread dumps alone may understate the problem because each wait is short but frequent",
       ],
       callout:
-        "Correctness is not the issue. The single synchronized counter is a scalability hotspot.",
+        "Correctness is not the issue. A single serialized counter can still be a scalability hotspot.",
     },
     {
       id: "run-locally",
@@ -3803,7 +3828,7 @@ const hotCounterUnderContention: ScenarioCardData = {
       kind: "lab",
       badges: [{ label: "Deterministic", tone: "success" }],
       note:
-        "This demo compares a synchronized counter with LongAdder under the same increment load.",
+        "This demo compares a synchronized counter with LongAdder under the same increment load. Treat the timings as a shape, not as a benchmark.",
       codeLabel: "HotCounterContentionDemo.java",
       code: `import java.util.ArrayList;
 import java.util.List;
@@ -3905,10 +3930,10 @@ public class HotCounterContentionDemo {
         "Under heavy concurrency, the monitor becomes a shared bottleneck",
         "AtomicLong removes the monitor but can still have a hot atomic update path",
         "LongAdder improves high-contention throughput by spreading updates internally",
-        "The tradeoff is that sum() is a snapshot-style aggregate, which is usually fine for metrics",
+        "The tradeoff is that sum() is a snapshot-style aggregate, which is usually fine for telemetry but not for every correctness invariant",
       ],
       callout:
-        "Use the counter type that matches the workload: exact single value semantics or scalable metric updates.",
+        "Use the counter type that matches the workload: exact coordination value or scalable metric update.",
     },
     {
       id: "how-to-diagnose",
@@ -3927,7 +3952,8 @@ public class HotCounterContentionDemo {
         "Compare throughput with synchronized, AtomicLong, and LongAdder when appropriate",
         "Use a profiler or Java Flight Recorder for real services",
         "Look for short but frequent contention rather than one long BLOCKED state",
-        "Confirm the counter read semantics are compatible with LongAdder before switching",
+        "Confirm the counter is telemetry-style before switching to LongAdder",
+        "Keep AtomicLong or another exact protocol when reads must coordinate decisions such as limits, ownership, or state transitions",
       ],
       expectedEvidence:
         "synchronized count = 8000000\nLongAdder count = 8000000\nthreads = 8\nsynchronized ms = 620\nLongAdder ms    = 95",
@@ -3941,8 +3967,9 @@ public class HotCounterContentionDemo {
       kind: "fix",
       bullets: [
         "Use LongAdder for high-contention metric-style counters",
-        "Use AtomicLong for lower contention or when single atomic read/update operations matter",
+        "Use AtomicLong for lower contention or when a single linearizable value matters",
         "Avoid synchronizing the whole metric path when only the counter is shared",
+        "Do not use LongAdder for check-then-act decisions that require an exact current value",
         "Benchmark the real workload before and after the change",
       ],
       codeLabel: "LongAdderCounterFixed.java",
@@ -3983,7 +4010,7 @@ public class LongAdderCounterFixed {
     }
 }`,
       note:
-        "LongAdder is a strong default for high-volume counters used for metrics and telemetry.",
+        "LongAdder is a strong default for high-volume counters used for metrics and telemetry, not for every counter-shaped invariant.",
     },
   ],
 };
@@ -4027,8 +4054,8 @@ export const sections: ScenarioSection[] = [
     title: "Executors, Futures & Starvation",
     tagline: "Can you spot why tasks stop progressing?",
     cards: [
-      fixedThreadPoolStarvation,
       singleThreadExecutorSelfDeadlock,
+      fixedThreadPoolStarvation,
       blockingParallelStream,
     ],
   },
