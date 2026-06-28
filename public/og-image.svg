@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-labelledby="title desc">
+  <title id="title">Thread Traps social preview</title>
+  <desc id="desc">Minimal Thread Traps preview card for JVM concurrency drills.</desc>
+  <rect width="1200" height="630" fill="#ffffff" />
+  <rect x="48" y="48" width="1104" height="534" rx="24" fill="#fafafa" stroke="#e7e5e4" stroke-width="2" />
+  <text x="92" y="148" fill="#6849bf" font-family="Menlo, Consolas, monospace" font-size="72" font-weight="700">thread</text>
+  <text x="350" y="148" fill="#57534e" font-family="Menlo, Consolas, monospace" font-size="72" font-weight="700">.traps</text>
+  <text x="96" y="216" fill="#57534e" font-family="Inter, Arial, sans-serif" font-size="34" font-weight="400">
+    JVM concurrency drills for practicing diagnosis
+  </text>
+  <text x="96" y="278" fill="#78716c" font-family="Inter, Arial, sans-serif" font-size="24" font-weight="400">
+    Spot races, deadlocks, starvation, broken waits, and contention traps.
+  </text>
+
+  <g transform="translate(96 352)">
+    <rect x="0" y="0" width="520" height="10" rx="5" fill="#ede9fe" />
+    <rect x="0" y="0" width="390" height="10" rx="5" fill="#6849bf" />
+    <rect x="0" y="46" width="520" height="10" rx="5" fill="#d1fae5" />
+    <rect x="0" y="46" width="448" height="10" rx="5" fill="#047857" />
+    <rect x="0" y="92" width="520" height="10" rx="5" fill="#cffafe" />
+    <rect x="0" y="92" width="315" height="10" rx="5" fill="#0e7490" />
+    <rect x="0" y="138" width="520" height="10" rx="5" fill="#fef3c7" />
+    <rect x="0" y="138" width="355" height="10" rx="5" fill="#b45309" />
+  </g>
+
+  <g transform="translate(710 322)">
+    <rect x="0" y="0" width="338" height="182" rx="14" fill="#ffffff" stroke="#e7e5e4" stroke-width="2" />
+    <circle cx="32" cy="32" r="6" fill="#6849bf" />
+    <circle cx="56" cy="32" r="6" fill="#047857" />
+    <circle cx="80" cy="32" r="6" fill="#b45309" />
+    <rect x="32" y="68" width="220" height="12" rx="6" fill="#d6d3d1" />
+    <rect x="32" y="100" width="274" height="12" rx="6" fill="#e7e5e4" />
+    <rect x="32" y="132" width="180" height="12" rx="6" fill="#d6d3d1" />
+  </g>
+
+  <text x="96" y="540" fill="#6849bf" font-family="Menlo, Consolas, monospace" font-size="23" font-weight="700">
+    visibility · deadlocks · waiting · executors · contention
+  </text>
+</svg>

@@ -18,6 +18,8 @@ export const SITE_NAME = "Thread Traps";
 export const DEFAULT_SITE_URL = "https://threadtraps.dev";
 export const SITE_TAGLINE =
   "Interactive Java concurrency bug drills for practicing production diagnosis.";
+export const SITE_AUTHOR = "Roman Klimov";
+export const SITE_OG_IMAGE_PATH = "/og-image.png";
 
 export interface PageMeta {
   title: string;
@@ -46,6 +48,28 @@ export function truncateDescription(value: string, maxLength = 155) {
   return `${sliced.slice(0, Math.max(80, lastSpace))}...`;
 }
 
+function truncateTitle(value: string, maxLength: number) {
+  const normalized = value.replace(/\s+/g, " ").trim();
+
+  if (normalized.length <= maxLength) {
+    return normalized;
+  }
+
+  const sliced = normalized.slice(0, maxLength - 3);
+  const lastSpace = sliced.lastIndexOf(" ");
+  const cutPoint = lastSpace > Math.floor(maxLength * 0.55) ? lastSpace : sliced.length;
+
+  return `${sliced.slice(0, cutPoint)}...`;
+}
+
+function titledWithSuffix(value: string, suffix: string) {
+  const suffixText = ` | ${suffix}`;
+  const maxTitleLength = 60;
+  const maxValueLength = maxTitleLength - suffixText.length;
+
+  return `${truncateTitle(value, maxValueLength)}${suffixText}`;
+}
+
 export function scenarioDescription(card: ScenarioCardData) {
   const symptoms = card.symptomTags.slice(0, 3).join(", ");
 
@@ -61,11 +85,11 @@ function sectionDescription(section: ScenarioSection) {
 }
 
 function cardTitle(card: ScenarioCardData) {
-  return `${card.title}: Symptoms, Diagnosis, Fix | ${SITE_NAME}`;
+  return titledWithSuffix(card.title, SITE_NAME);
 }
 
 function sectionTitle(section: ScenarioSection) {
-  return `${section.title} | Java Concurrency Drills | ${SITE_NAME}`;
+  return titledWithSuffix(section.title, "JVM Drills");
 }
 
 export function metaForRoute(route: AppRoute): PageMeta {

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Thread Traps icon</title>
+  <desc id="desc">Minimal thread.traps monogram icon.</desc>
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#ffffff" stroke="#d6d3d1" stroke-width="2" />
+  <text x="12" y="42" fill="#6849bf" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="700">t</text>
+  <circle cx="32" cy="39" r="3" fill="#57534e" />
+  <text x="38" y="42" fill="#57534e" font-family="Menlo, Consolas, monospace" font-size="30" font-weight="700">t</text>
+</svg>

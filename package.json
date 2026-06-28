@@ -6,8 +6,10 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "build:app": "tsc && vite build",
+    "build:seo": "tsx scripts/prerender-seo.ts",
+    "build": "npm run build:app && npm run build:seo",
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc && vite build",
     "preview": "vite preview --host 0.0.0.0"
   },
   "keywords": [
@@ -21,21 +23,22 @@
     "typescript"
   ],
   "dependencies": {
-    "@vitejs/plugin-react": "^4.2.1",
     "framer-motion": "^11.0.8",
     "lucide-react": "^0.468.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-syntax-highlighter": "^15.5.0"
+    "react-syntax-highlighter": "^16.1.1"
   },
   "devDependencies": {
     "@types/react": "^18.2.48",
     "@types/react-dom": "^18.2.18",
     "@types/react-syntax-highlighter": "^15.5.11",
+    "@vitejs/plugin-react": "^6.0.3",
     "autoprefixer": "^10.4.17",
     "postcss": "^8.4.33",
     "tailwindcss": "^3.4.1",
+    "tsx": "^4.22.4",
     "typescript": "^5.3.3",
-    "vite": "^5.0.11"
+    "vite": "^8.1.0"
   }
 }

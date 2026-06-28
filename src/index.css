@@ -114,3 +114,81 @@ a {
   background: rgba(102, 112, 133, 0.24);
   border-radius: 999px;
 }
+
+.seo-static {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 40px 20px 56px;
+}
+
+.seo-static header,
+.seo-static section {
+  margin-bottom: 32px;
+}
+
+.seo-static h1 {
+  margin: 0;
+  color: #1c1917;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+.seo-static h2 {
+  margin: 0 0 12px;
+  color: #1c1917;
+  font-size: 1.25rem;
+  line-height: 1.35;
+}
+
+.seo-static h3 {
+  margin: 0 0 8px;
+  color: #292524;
+  font-size: 1rem;
+  line-height: 1.45;
+}
+
+.seo-static p,
+.seo-static li {
+  color: #57534e;
+  font-size: 1rem;
+  line-height: 1.75;
+}
+
+.seo-static a {
+  color: #6849bf;
+  font-weight: 600;
+}
+
+.seo-static ul,
+.seo-static ol {
+  padding-left: 1.35rem;
+}
+
+.seo-static pre {
+  overflow: auto;
+  border: 1px solid #e7e5e4;
+  border-radius: 8px;
+  background: #fafafa;
+  padding: 16px;
+  color: #292524;
+  font-size: 0.875rem;
+  line-height: 1.65;
+}
+
+.seo-static .seo-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.seo-static .seo-badges li {
+  border: 1px solid #e7e5e4;
+  border-radius: 999px;
+  background: #fff;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}

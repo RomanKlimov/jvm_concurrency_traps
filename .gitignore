@@ -1,6 +1,7 @@
 node_modules
 dist
 artifacts
+.seo-cache/
 .idea
 .DS_Store
 *.local

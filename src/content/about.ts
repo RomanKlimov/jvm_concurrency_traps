@@ -3,6 +3,7 @@ export const aboutContent = {
   author: "Roman Klimov",
   role: "JVM backend developer",
   email: "roman.klimov.dev@gmail.com",
+  githubProfileUrl: "https://github.com/RomanKlimov",
   repositoryUrl: "https://github.com/RomanKlimov/jvm_concurrency_traps",
   paragraphs: [
     "Hi! My name is Roman. I am a JVM backend developer with about 8+ years of experience, and I find concurrency one of the most interesting parts of software engineering.",

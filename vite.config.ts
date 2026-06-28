@@ -5,10 +5,18 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          highlight: ["react-syntax-highlighter"],
-          motion: ["framer-motion"],
-          react: ["react", "react-dom"],
+        manualChunks(id) {
+          if (id.includes("react-syntax-highlighter")) {
+            return "highlight";
+          }
+
+          if (id.includes("framer-motion") || id.includes("motion-dom")) {
+            return "motion";
+          }
+
+          if (id.includes("react") || id.includes("react-dom")) {
+            return "react";
+          }
         },
       },
     },
