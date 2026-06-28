@@ -1,44 +1,12 @@
 # Thread Traps
 
-Thread Traps is an open-source practice site for Java and JVM concurrency
-debugging. It teaches common failure shapes through interactive scenario cards:
-symptoms, broken code, runnable reproductions, diagnostic evidence, and safer
-fixes.
+Thread Traps is my attempt to structure practical problem patterns that almost
+any backend developer can run into. I want it to help engineers spot possible
+performance bottlenecks faster, choose the right JVM concurrency tools with more
+confidence, and review code more carefully, whether it was written by an agent
+or by a colleague :)
 
-The current drill map covers:
-
-- JMM, visibility, atomicity, and safe publication
-- Locks, invariants, deadlocks, and lock discipline
-- Coordination primitives, waiting, cancellation, and interrupts
-- Executors, futures, pool starvation, and ForkJoinPool pitfalls
-- Contention, critical sections, counters, and throughput collapse
-
-## Run Locally
-
-```bash
-npm install
-npm run dev
-```
-
-Then open the local URL printed by Vite.
-
-## Build
-
-```bash
-npm run build
-```
-
-## Project Structure
-
-- `src/data/scenarios.ts` contains the drill content.
-- `src/types/scenario.ts` defines the scenario, section, and story model.
-- `src/components/` contains the React UI.
-
-## Contributing
-
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for content
-standards and local development notes.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
+I decided to start with the basics of single-instance Java concurrency. Later I
+plan to expand the site with Kotlin patterns, examples that bridge Java
+concurrency tools with Kotlin approaches, and an interactive quiz mode for
+checking your knowledge.
