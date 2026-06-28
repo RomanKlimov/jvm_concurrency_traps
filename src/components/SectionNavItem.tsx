@@ -1,3 +1,5 @@
+import type { MouseEvent } from "react";
+import { sectionPath } from "../seo/routes";
 import type { ScenarioSection, SectionProgress } from "../types/scenario";
 import { cn } from "../utils/cn";
 
@@ -17,17 +19,22 @@ export function SectionNavItem({
   const progressPercent = Math.round((progress.completed / progress.total) * 100);
   const complete = progress.completed === progress.total;
 
+  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    onSelect();
+  }
+
   return (
-    <button
+    <a
       aria-current={active ? "page" : undefined}
       className={cn(
-        "w-full rounded-[8px] border px-3 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
+        "block w-full rounded-[8px] border px-3 py-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
         active
           ? "border-stone-300 bg-stone-100 shadow-soft"
           : "border-transparent bg-transparent hover:border-stone-200 hover:bg-stone-50",
       )}
-      onClick={onSelect}
-      type="button"
+      href={sectionPath(section.id)}
+      onClick={handleClick}
     >
       <div className="min-w-0">
         <div
@@ -57,6 +64,6 @@ export function SectionNavItem({
           />
         </div>
       </div>
-    </button>
+    </a>
   );
 }

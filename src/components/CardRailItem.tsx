@@ -1,4 +1,6 @@
 import { CheckCircle2 } from "lucide-react";
+import type { MouseEvent } from "react";
+import { cardPath } from "../seo/routes";
 import type { ScenarioCardData } from "../types/scenario";
 import { cn } from "../utils/cn";
 
@@ -15,8 +17,13 @@ export function CardRailItem({
   completed,
   onSelect,
 }: CardRailItemProps) {
+  function handleClick(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    onSelect();
+  }
+
   return (
-    <button
+    <a
       aria-current={active ? "true" : undefined}
       className={cn(
         "min-w-[220px] flex-none rounded-[8px] border p-3 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-stone-400",
@@ -24,8 +31,8 @@ export function CardRailItem({
           ? "border-[#6849bf] bg-stone-50 shadow-[inset_0_0_0_1px_#6849bf]"
           : "border-stone-200 bg-white hover:bg-stone-50",
       )}
-      onClick={onSelect}
-      type="button"
+      href={cardPath(card.id)}
+      onClick={handleClick}
     >
       <div className="flex min-w-0 items-start justify-between gap-2">
         <div className="ui-item-title truncate text-[#6849bf]">{card.title}</div>
@@ -51,6 +58,6 @@ export function CardRailItem({
           </span>
         )}
       </div>
-    </button>
+    </a>
   );
 }
