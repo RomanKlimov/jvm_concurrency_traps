@@ -8,6 +8,7 @@ interface ScenarioWorkspaceProps {
   activeSubtopics: string[];
   completedCards: Set<string>;
   filteredCards: ScenarioCardData[];
+  onClearSubtopics: () => void;
   onSelectCard: (cardId: string) => void;
   onSelectSubtopic: (tag: string) => void;
   onToggleCardCompleted: (cardId: string) => void;
@@ -19,6 +20,7 @@ export function ScenarioWorkspace({
   activeSubtopics,
   completedCards,
   filteredCards,
+  onClearSubtopics,
   onSelectCard,
   onSelectSubtopic,
   onToggleCardCompleted,
@@ -34,6 +36,7 @@ export function ScenarioWorkspace({
         activeSubtopics={activeSubtopics}
         cards={filteredCards}
         completedCards={completedCards}
+        onClearSubtopics={onClearSubtopics}
         onSelectCard={onSelectCard}
         onSelectSubtopic={onSelectSubtopic}
         subtopics={subtopics}

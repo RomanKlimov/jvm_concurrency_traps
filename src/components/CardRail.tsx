@@ -7,6 +7,7 @@ interface CardRailProps {
   activeSubtopics: string[];
   cards: ScenarioCardData[];
   completedCards: Set<string>;
+  onClearSubtopics: () => void;
   onSelectCard: (cardId: string) => void;
   onSelectSubtopic: (tag: string) => void;
   subtopics: string[];
@@ -17,6 +18,7 @@ export function CardRail({
   activeSubtopics,
   cards,
   completedCards,
+  onClearSubtopics,
   onSelectCard,
   onSelectSubtopic,
   subtopics,
@@ -29,6 +31,7 @@ export function CardRail({
       <div className="mb-3">
         <SubtopicFilters
           activeSubtopics={activeSubtopics}
+          onClearSubtopics={onClearSubtopics}
           onSelectSubtopic={onSelectSubtopic}
           subtopics={subtopics}
         />

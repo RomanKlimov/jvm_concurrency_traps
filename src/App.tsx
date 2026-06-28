@@ -3,7 +3,10 @@ import { AboutPage } from "./components/AboutPage";
 import { AppShell } from "./components/AppShell";
 import { ScenarioWorkspace } from "./components/ScenarioWorkspace";
 import { sections } from "./data/scenarios";
-import { absoluteUrl, metaForRoute } from "./seo/meta";
+import {
+  absoluteUrl,
+  metaForRoute,
+} from "./seo/meta";
 import {
   findCard,
   pathForRoute,
@@ -197,12 +200,23 @@ export default function App() {
       const nextCard = nextCards[0];
       setActiveCardId(nextCard.id);
       setCurrentRoute({ kind: "card", cardId: nextCard.id });
-      window.history.replaceState(
-        null,
-        "",
-        pathForRoute({ kind: "card", cardId: nextCard.id }),
-      );
+      window.history.replaceState(null, "", pathForRoute({
+        kind: "card",
+        cardId: nextCard.id,
+      }));
     }
+  }
+
+  function clearSubtopics() {
+    const nextCard = activeSection.cards[0];
+
+    setActiveSubtopics([]);
+    setActiveCardId(nextCard.id);
+    setCurrentRoute({ kind: "card", cardId: nextCard.id });
+    window.history.replaceState(null, "", pathForRoute({
+      kind: "card",
+      cardId: nextCard.id,
+    }));
   }
 
   useEffect(() => {
@@ -276,6 +290,7 @@ export default function App() {
           activeSubtopics={activeSubtopics}
           completedCards={completedCards}
           filteredCards={filteredCards}
+          onClearSubtopics={clearSubtopics}
           onSelectCard={selectCard}
           onSelectSubtopic={selectSubtopic}
           onToggleCardCompleted={toggleCardCompleted}
