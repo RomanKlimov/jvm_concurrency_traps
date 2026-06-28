@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
+import { AboutPage } from "./components/AboutPage";
 import { AppShell } from "./components/AppShell";
 import { ScenarioWorkspace } from "./components/ScenarioWorkspace";
 import { sections } from "./data/scenarios";
+import { absoluteUrl, metaForRoute } from "./seo/meta";
+import {
+  findCard,
+  pathForRoute,
+  routeFromPath,
+  selectionForRoute,
+  type AppRoute,
+} from "./seo/routes";
 import type { SectionProgress } from "./types/scenario";
 
-const DEFAULT_SECTION = sections[0];
-const DEFAULT_CARD = DEFAULT_SECTION.cards[0];
 const COMPLETED_CARDS_STORAGE_KEY = "thread-traps.completed-card-ids";
 const validCardIds = new Set(
   sections.flatMap((section) => section.cards.map((card) => card.id)),
@@ -32,9 +39,57 @@ function readStoredCompletedCards() {
   }
 }
 
+function updateHead(route: AppRoute) {
+  const meta = metaForRoute(route);
+  const canonicalUrl = absoluteUrl(meta.path);
+
+  document.title = meta.title;
+  upsertMeta("name", "description", meta.description);
+  upsertMeta("property", "og:title", meta.title);
+  upsertMeta("property", "og:description", meta.description);
+  upsertMeta("property", "og:url", canonicalUrl);
+  upsertMeta("property", "og:type", meta.type);
+  upsertMeta("name", "twitter:title", meta.title);
+  upsertMeta("name", "twitter:description", meta.description);
+  upsertCanonical(canonicalUrl);
+}
+
+function upsertMeta(attribute: "name" | "property", key: string, content: string) {
+  let element = document.head.querySelector<HTMLMetaElement>(
+    `meta[${attribute}="${key}"]`,
+  );
+
+  if (!element) {
+    element = document.createElement("meta");
+    element.setAttribute(attribute, key);
+    document.head.appendChild(element);
+  }
+
+  element.content = content;
+}
+
+function upsertCanonical(href: string) {
+  let element = document.head.querySelector<HTMLLinkElement>(
+    'link[rel="canonical"]',
+  );
+
+  if (!element) {
+    element = document.createElement("link");
+    element.rel = "canonical";
+    document.head.appendChild(element);
+  }
+
+  element.href = href;
+}
+
 export default function App() {
-  const [activeSectionId, setActiveSectionId] = useState(DEFAULT_SECTION.id);
-  const [activeCardId, setActiveCardId] = useState(DEFAULT_CARD.id);
+  const initialRoute = routeFromPath(window.location.pathname);
+  const initialSelection = selectionForRoute(initialRoute);
+  const [currentRoute, setCurrentRoute] = useState<AppRoute>(initialRoute);
+  const [activeSectionId, setActiveSectionId] = useState(
+    initialSelection.section.id,
+  );
+  const [activeCardId, setActiveCardId] = useState(initialSelection.card.id);
   const [activeSubtopics, setActiveSubtopics] = useState<string[]>([]);
   const [completedCardIds, setCompletedCardIds] = useState<string[]>(
     readStoredCompletedCards,
@@ -82,19 +137,37 @@ export default function App() {
     filteredCards[0] ??
     activeSection.cards[0];
 
-  function selectSection(sectionId: string) {
-    const nextSection = sections.find((section) => section.id === sectionId);
-    if (!nextSection) {
-      return;
-    }
+  function applyRoute(route: AppRoute, historyMode: "push" | "replace" = "push") {
+    const selection = selectionForRoute(route);
+    const nextPath = pathForRoute(route);
 
-    setActiveSectionId(sectionId);
+    setCurrentRoute(route);
+    setActiveSectionId(selection.section.id);
+    setActiveCardId(selection.card.id);
     setActiveSubtopics([]);
-    setActiveCardId(nextSection.cards[0].id);
+
+    if (window.location.pathname !== nextPath) {
+      const method = historyMode === "replace" ? "replaceState" : "pushState";
+      window.history[method](null, "", nextPath);
+    }
+  }
+
+  function navigate(path: string) {
+    applyRoute(routeFromPath(path));
+  }
+
+  function selectSection(sectionId: string) {
+    applyRoute({ kind: "section", sectionId });
   }
 
   function selectCard(cardId: string) {
-    setActiveCardId(cardId);
+    const card = findCard(cardId);
+
+    if (!card) {
+      return;
+    }
+
+    applyRoute({ kind: "card", cardId });
   }
 
   function toggleCardCompleted(cardId: string) {
@@ -108,23 +181,28 @@ export default function App() {
   }
 
   function selectSubtopic(tag: string) {
-    setActiveSubtopics((current) => {
-      const next = current.includes(tag)
-        ? current.filter((item) => item !== tag)
-        : [...current, tag];
-      const nextCards =
-        next.length > 0
-          ? activeSection.cards.filter((card) =>
-              next.some((item) => card.subtopicTags.includes(item)),
-            )
-          : activeSection.cards;
+    const next = activeSubtopics.includes(tag)
+      ? activeSubtopics.filter((item) => item !== tag)
+      : [...activeSubtopics, tag];
+    const nextCards =
+      next.length > 0
+        ? activeSection.cards.filter((card) =>
+            next.some((item) => card.subtopicTags.includes(item)),
+          )
+        : activeSection.cards;
 
-      if (nextCards.length > 0) {
-        setActiveCardId(nextCards[0].id);
-      }
+    setActiveSubtopics(next);
 
-      return next;
-    });
+    if (nextCards.length > 0) {
+      const nextCard = nextCards[0];
+      setActiveCardId(nextCard.id);
+      setCurrentRoute({ kind: "card", cardId: nextCard.id });
+      window.history.replaceState(
+        null,
+        "",
+        pathForRoute({ kind: "card", cardId: nextCard.id }),
+      );
+    }
   }
 
   useEffect(() => {
@@ -155,6 +233,25 @@ export default function App() {
   }, [activeSectionId]);
 
   useEffect(() => {
+    const handlePopState = () => {
+      const route = routeFromPath(window.location.pathname);
+      const selection = selectionForRoute(route);
+
+      setCurrentRoute(route);
+      setActiveSectionId(selection.section.id);
+      setActiveCardId(selection.card.id);
+      setActiveSubtopics([]);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
+
+  useEffect(() => {
+    updateHead(currentRoute);
+  }, [currentRoute]);
+
+  useEffect(() => {
     window.localStorage.setItem(
       COMPLETED_CARDS_STORAGE_KEY,
       JSON.stringify(completedCardIds),
@@ -163,21 +260,27 @@ export default function App() {
 
   return (
     <AppShell
+      activePage={currentRoute.kind === "about" ? "about" : "workspace"}
       activeSectionId={activeSection.id}
+      onNavigate={navigate}
       onSelectSection={selectSection}
       sectionProgress={sectionProgress}
       sections={sections}
     >
-      <ScenarioWorkspace
-        activeCard={activeCard}
-        activeSection={activeSection}
-        activeSubtopics={activeSubtopics}
-        completedCards={completedCards}
-        filteredCards={filteredCards}
-        onSelectCard={selectCard}
-        onSelectSubtopic={selectSubtopic}
-        onToggleCardCompleted={toggleCardCompleted}
-      />
+      {currentRoute.kind === "about" ? (
+        <AboutPage />
+      ) : (
+        <ScenarioWorkspace
+          activeCard={activeCard}
+          activeSection={activeSection}
+          activeSubtopics={activeSubtopics}
+          completedCards={completedCards}
+          filteredCards={filteredCards}
+          onSelectCard={selectCard}
+          onSelectSubtopic={selectSubtopic}
+          onToggleCardCompleted={toggleCardCompleted}
+        />
+      )}
     </AppShell>
   );
 }
