@@ -1,7 +1,17 @@
 # Thread Traps
 
-Thread Traps is a single-page React MVP for practicing JVM concurrency
-diagnosis through fixed-height, interactive drill cards.
+Thread Traps is an open-source practice site for Java and JVM concurrency
+debugging. It teaches common failure shapes through interactive scenario cards:
+symptoms, broken code, runnable reproductions, diagnostic evidence, and safer
+fixes.
+
+The current drill map covers:
+
+- JMM, visibility, atomicity, and safe publication
+- Locks, invariants, deadlocks, and lock discipline
+- Coordination primitives, waiting, cancellation, and interrupts
+- Executors, futures, pool starvation, and ForkJoinPool pitfalls
+- Contention, critical sections, counters, and throughput collapse
 
 ## Run Locally
 
@@ -12,33 +22,23 @@ npm run dev
 
 Then open the local URL printed by Vite.
 
-This workspace currently has an older default Node.js. In this Codex desktop
-environment, these commands were run with the bundled Node path first:
+## Build
 
 ```bash
-PATH=/Users/romanklimov/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/bin:$PATH npm run dev
+npm run build
 ```
 
-## What Is Included
+## Project Structure
 
-- React + TypeScript + Tailwind CSS
-- Framer Motion 3D card flip and story transitions
-- Data-driven section and card model in `src/data/scenarios.ts`
-- Five top-level concurrency sections with sidebar navigation
-- Per-section horizontal card rail and subtopic filtering
-- One implemented scenario: Classic Java Monitor Deadlock
-- Placeholder drill cards for testing navigation architecture
-- Copyable syntax-highlighted code with dangerous line highlights
-- Desktop-first responsive layout with mobile fallback
+- `src/data/scenarios.ts` contains the drill content.
+- `src/types/scenario.ts` defines the scenario, section, and story model.
+- `src/components/` contains the React UI.
 
-## Structure
+## Contributing
 
-- `src/types/scenario.ts` defines reusable section, card, and story types.
-- `src/data/scenarios.ts` contains local section and card content.
-- `src/components/AppShell.tsx` owns the responsive page shell.
-- `src/components/SidebarSections.tsx` renders desktop section navigation.
-- `src/components/CardRail.tsx` renders card navigation for the active section.
-- `src/components/ScenarioWorkspace.tsx` composes subtopic filters, rail, and card.
-- `src/components/ScenarioCard.tsx` owns card-side state and keyboard navigation.
-- `src/components/CardFace.tsx` composes story tabs, content, and controls.
-- `src/components/CodePanel.tsx` handles highlighting and one-click copy.
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for content
+standards and local development notes.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
